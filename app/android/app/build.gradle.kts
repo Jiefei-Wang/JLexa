@@ -7,6 +7,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val supportedAndroidTargets = mapOf("android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+val requestedAndroidTargets = providers.gradleProperty("target-platform").orNull?.split(',')
+    ?: supportedAndroidTargets.keys.toList()
+val androidAbis = requestedAndroidTargets.mapNotNull(supportedAndroidTargets::get)
+require(androidAbis.isNotEmpty()) { "JLexa supports android-arm64 and android-x64." }
+
 val keystoreProperties = Properties()
 val candidateKeyFiles = listOf(
     rootProject.file("key.properties"),
@@ -57,13 +63,13 @@ android {
 
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+            abiFilters.addAll(androidAbis)
         }
 
         externalNativeBuild {
             cmake {
                 abiFilters.clear()
-                abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+                abiFilters.addAll(androidAbis)
             }
         }
     }
