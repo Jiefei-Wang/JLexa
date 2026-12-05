@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,7 @@ import '../../core/ai/backend_benchmark.dart';
 import '../../core/ai/model_catalog.dart';
 import '../../core/ai/speech_benchmark.dart';
 import '../../core/ai/model_manager.dart';
+import '../../core/database/learning_backup.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import 'settings_controller.dart';
@@ -35,6 +38,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final SettingsController _controller;
   bool _ownsController = false;
   int? _draftThreads;
+  bool _exportingBackup = false;
+
+  Future<void> _exportBackup() async {
+    setState(() => _exportingBackup = true);
+    try {
+      final missingAudio = await exportLearningBackup();
+      if (!mounted || missingAudio == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            missingAudio == 0
+                ? 'JLexa backup saved.'
+                : 'Backup saved. $missingAudio audio files were missing from this device.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is PlatformException ? error.message : '$error';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save backup. ${message ?? ''}')),
+      );
+    } finally {
+      if (mounted) setState(() => _exportingBackup = false);
+    }
+  }
 
   @override
   void initState() {
@@ -339,6 +368,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (Platform.isAndroid)
+                  ListTile(
+                    leading: const Icon(Icons.save_alt),
+                    title: Text(
+                      _exportingBackup
+                          ? 'Backing up…'
+                          : 'Back up learning data',
+                    ),
+                    subtitle: const Text(
+                      'Saved words, lesson audio, cut timestamps, and saved clips',
+                    ),
+                    onTap: _exportingBackup ? null : _exportBackup,
+                  ),
                 if (_controller.errorMessage != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 16),

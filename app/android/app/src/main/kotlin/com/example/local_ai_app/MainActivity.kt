@@ -11,9 +11,14 @@ class MainActivity : FlutterActivity() {
     private val safStorageBridge by lazy { SafStorageBridge(this) }
     private val whisperBridge by lazy { WhisperBridge(this) }
     private val llamaBridge by lazy { LlamaBridge(this) }
+    private val learningBackup by lazy { LearningBackup(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.jlexa.app/learning_backup"
+        ).setMethodCallHandler(learningBackup)
 
         // Register SAF Storage method channel and download stream channel
         MethodChannel(
@@ -50,7 +55,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!llamaBridge.handleActivityResult(requestCode, resultCode, data) &&
+        if (!learningBackup.handleActivityResult(requestCode, resultCode, data) &&
+            !llamaBridge.handleActivityResult(requestCode, resultCode, data) &&
             !whisperBridge.handleActivityResult(requestCode, resultCode, data) &&
             !safStorageBridge.handleActivityResult(requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data)
