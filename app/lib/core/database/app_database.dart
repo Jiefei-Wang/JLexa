@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../dictionary/offline_dictionary_data.dart';
+import 'user_data_storage.dart';
 
 class AppDatabase {
   static final AppDatabase instance = AppDatabase._init();
@@ -18,13 +18,14 @@ class AppDatabase {
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    _database = await _initDB('jlexa_app.db');
+    _database = await _initDB();
     return _database!;
   }
 
-  Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, filePath);
+  Future<Database> _initDB() async {
+    final path = await UserDataStorage.databasePath(
+      UserDataStorage.appDatabase,
+    );
 
     return await openDatabase(
       path,

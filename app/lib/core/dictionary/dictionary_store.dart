@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import '../database/user_data_storage.dart';
 import 'dictionary_import.dart';
 import 'dictionary_models.dart';
 import 'offline_dictionary_data.dart';
@@ -51,7 +52,9 @@ class DictionaryStore {
     final db =
         testingDatabase ??
         await openDatabase(
-          p.join(await getDatabasesPath(), 'dictionary-catalog-v1.db'),
+          await UserDataStorage.databasePath(
+            UserDataStorage.dictionaryDatabase,
+          ),
           version: 1,
         );
     await db.transaction((txn) async {

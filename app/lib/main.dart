@@ -9,6 +9,7 @@ import 'core/ai/model_storage.dart';
 import 'core/audio/audio_service.dart';
 import 'core/audio/lesson_repository.dart';
 import 'core/audio/waveform_service.dart';
+import 'core/database/user_data_storage.dart';
 import 'core/dictionary/dictionary_repository.dart';
 import 'core/theme/app_theme.dart';
 import 'core/vocabulary/vocabulary_repository.dart';
@@ -16,13 +17,48 @@ import 'features/navigation/main_scaffold.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await UserDataStorage.initialize();
+  } catch (error) {
+    debugPrint('JLexa storage is unavailable: $error');
+    runApp(
+      MaterialApp(
+        title: 'JLexa',
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          appBar: AppBar(title: const Text('JLexa storage unavailable')),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Make sure the JLexa folder in internal storage is available, then try again.',
+                  ),
+                  if (UserDataStorage.accessRequired)
+                    TextButton(
+                      onPressed: UserDataStorage.openAccessSettings,
+                      child: const Text('Open file access settings'),
+                    ),
+                  TextButton(onPressed: main, child: const Text('Try again')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
       'ECDICT',
     ], await rootBundle.loadString('assets/dictionary/ECDICT-LICENSE.txt'));
-    yield LicenseEntryWithLineBreaks([
-      'JLexa MDX validation (adapted from dict_reader)',
-    ], await rootBundle.loadString('assets/dictionary/dict_reader-LICENSE.txt'));
+    yield LicenseEntryWithLineBreaks(
+      ['JLexa MDX validation (adapted from dict_reader)'],
+      await rootBundle.loadString('assets/dictionary/dict_reader-LICENSE.txt'),
+    );
   });
 
   final dictionaryRepo = DictionaryRepository();

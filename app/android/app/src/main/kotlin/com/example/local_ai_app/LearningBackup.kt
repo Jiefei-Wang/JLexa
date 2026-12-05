@@ -2,7 +2,11 @@ package com.example.local_ai_app
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -25,6 +29,22 @@ internal class LearningBackup(private val activity: Activity) : MethodChannel.Me
     private var pending: Export? = null
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "userDataStorage") {
+            result.success(userDataStorage())
+            return
+        }
+        if (call.method == "openUserDataAccessSettings") {
+            try {
+                activity.startActivity(Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", activity.packageName, null)
+                ))
+                result.success(null)
+            } catch (error: Exception) {
+                result.error("storage_access", error.message, null)
+            }
+            return
+        }
         if (call.method != "save") {
             result.notImplemented()
             return
@@ -52,6 +72,14 @@ internal class LearningBackup(private val activity: Activity) : MethodChannel.Me
             pending = null
             result.error("backup_picker", error.message, null)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun userDataStorage(): Map<String, Any> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyMap()
+        if (!Environment.isExternalStorageManager()) return mapOf("accessRequired" to true)
+        if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return emptyMap()
+        return mapOf("path" to File(Environment.getExternalStorageDirectory(), "JLexa").absolutePath)
     }
 
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {

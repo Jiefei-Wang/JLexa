@@ -4,7 +4,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/ai/ai_service.dart';
@@ -17,6 +16,7 @@ import '../../core/audio/audio_service.dart';
 import '../../core/audio/lesson_repository.dart';
 import '../../core/audio/waveform_service.dart';
 import '../../core/collection/collection_repository.dart';
+import '../../core/database/user_data_storage.dart';
 import '../../core/dictionary/dictionary_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/vocabulary/vocabulary_repository.dart';
@@ -206,7 +206,7 @@ class MainScaffoldState extends State<MainScaffold> {
           return;
         }
         final fileName = result.files.single.name;
-        final docDir = await getApplicationDocumentsDirectory();
+        final docDir = await UserDataStorage.documentsDirectory();
         final lessonsDir = Directory(p.join(docDir.path, 'lessons'));
         if (!await lessonsDir.exists()) {
           await lessonsDir.create(recursive: true);

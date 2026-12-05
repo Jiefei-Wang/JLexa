@@ -10,6 +10,7 @@ import '../../core/ai/model_catalog.dart';
 import '../../core/ai/speech_benchmark.dart';
 import '../../core/ai/model_manager.dart';
 import '../../core/database/learning_backup.dart';
+import '../../core/database/user_data_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import 'settings_controller.dart';
@@ -368,6 +369,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (UserDataStorage.sharedDirectory != null)
+                  const ListTile(
+                    leading: Icon(Icons.folder_outlined),
+                    title: Text('Learning data folder'),
+                    subtitle: Text('Internal storage/JLexa'),
+                  ),
+                if (UserDataStorage.accessRequired)
+                  ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: const Text('Use the JLexa folder'),
+                    subtitle: const Text(
+                      'Allow Android file access, then reopen JLexa to move your data.',
+                    ),
+                    onTap: () =>
+                        _backendAction(UserDataStorage.openAccessSettings),
+                  ),
                 if (Platform.isAndroid)
                   ListTile(
                     leading: const Icon(Icons.save_alt),

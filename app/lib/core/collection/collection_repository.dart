@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../audio/audio_models.dart';
 import '../database/app_database.dart';
+import '../database/user_data_storage.dart';
 import 'audio_clip_exporter.dart';
 import 'collection_models.dart';
 
@@ -29,7 +29,7 @@ class CollectionRepository extends ChangeNotifier {
     Future<Directory> Function()? documentsDirectory,
   }) : _exporter = exporter ?? NativeAudioClipExporter(),
        _database = database ?? (() => AppDatabase.instance.database),
-       _documents = documentsDirectory ?? getApplicationDocumentsDirectory;
+       _documents = documentsDirectory ?? UserDataStorage.documentsDirectory;
 
   static String snapshotKey(AudioLesson lesson, AudioSegment segment) => sha256
       .convert(
