@@ -184,7 +184,7 @@ class ModelManager extends ChangeNotifier {
     }
   }
 
-  Future<bool> changeStorageFolder() async {
+  Future<bool> changeStorageFolder({bool useDefault = false}) async {
     _beginStorageFolderChange();
     try {
       final previousLlmPath = aiService.llmEngine.isLoaded
@@ -194,8 +194,11 @@ class ModelManager extends ChangeNotifier {
           ? aiService.speechEngine.loadedModelPath
           : null;
 
-      final success = await storage.chooseBaseFolder();
-      if (!success) return false;
+      if (useDefault) await storage.clearConfiguredFolder();
+      final success = useDefault
+          ? await storage.restorePersistedFolderAccess()
+          : await storage.chooseBaseFolder();
+      if (!success && !useDefault) return false;
 
       final newLlmFiles = await storage.listModelFiles(ModelType.llm);
       final newWhisperFiles = await storage.listModelFiles(ModelType.whisper);
@@ -713,8 +716,7 @@ class ModelManager extends ChangeNotifier {
         } catch (e) {
           if (e is AiBusyException) {
             // The native model was never touched; no rollback is needed.
-            _modelErrors[item.id] =
-                'Wait for the current AI response to finish before switching models.';
+            _modelErrors[item.id] = 'Wait for the current AI response to finish before switching models.';
             rethrow;
           }
           // Attempt rollback to previously loaded LLM model

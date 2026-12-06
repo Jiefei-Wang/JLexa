@@ -70,12 +70,14 @@ class SettingsController extends ChangeNotifier {
     }
   }
 
-  Future<bool> changeStorageFolder() async {
+  Future<bool> changeStorageFolder({bool useDefault = false}) async {
     _errorMessage = null;
     _isProcessing = true;
     notifyListeners();
     try {
-      final success = await modelManager.changeStorageFolder();
+      final success = await modelManager.changeStorageFolder(
+        useDefault: useDefault,
+      );
       return success;
     } catch (e) {
       if (!_isDisposed) {

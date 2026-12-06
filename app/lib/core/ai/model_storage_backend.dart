@@ -474,14 +474,12 @@ class AndroidSafModelStorageBackend implements ModelStorageBackend {
 
   @override
   Future<void> clearConfiguredFolder() async {
+    if (_isAndroid) {
+      await _channel.invokeMethod('clearPersistedFolderAccess');
+    }
     _treeUri = null;
     _displayName = null;
     _isConfigured = false;
-    if (_isAndroid) {
-      try {
-        await _channel.invokeMethod('clearPersistedFolderAccess');
-      } catch (_) {}
-    }
   }
 
   @override

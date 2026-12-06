@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.Keep
@@ -16,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -69,7 +73,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
      */
     private fun resetPartialDocument(uri: Uri) {
         try {
-            context.contentResolver.openOutputStream(uri, "wt")?.use { }
+            openOutput(uri, false)?.use { }
         } catch (_: Throwable) {
         }
     }
@@ -147,7 +151,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val uriStr = prefs.getString(KEY_BASE_TREE_URI, null)
                 if (uriStr == null) {
-                    result.success(null)
+                    result.success(defaultFolderInfo())
                     return
                 }
 
@@ -158,7 +162,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                     }
                     if (!hasPerm) {
                         prefs.edit().remove(KEY_BASE_TREE_URI).apply()
-                        result.success(null)
+                        result.success(defaultFolderInfo())
                         return
                     }
 
@@ -174,15 +178,20 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                         )
                     } else {
                         prefs.edit().remove(KEY_BASE_TREE_URI).apply()
-                        result.success(null)
+                        result.success(defaultFolderInfo())
                     }
                 } catch (e: Throwable) {
                     prefs.edit().remove(KEY_BASE_TREE_URI).apply()
-                    result.success(null)
+                    result.success(defaultFolderInfo())
                 }
             }
 
             "clearPersistedFolderAccess" -> {
+                if (defaultFolderInfo() == null) {
+                    result.error("DEFAULT_UNAVAILABLE", "Enable All files access to use JLexa/models.", null)
+                    return
+                }
+
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val uriStr = prefs.getString(KEY_BASE_TREE_URI, null)
                 if (uriStr != null) {
@@ -227,7 +236,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                             if (isValid && f.length() > 0) {
                                 res.add(
                                     mapOf(
-                                        "uri" to f.uri.toString(),
+                                        "uri" to modelLocation(f.uri),
                                         "name" to name,
                                         "size" to f.length(),
                                         "lastModified" to f.lastModified()
@@ -262,7 +271,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                         // Keep an interrupted partial file so the next attempt can
                         // resume with an HTTP Range request instead of starting over.
                         val partDoc = subDir.findFile(partName)
-                            ?: subDir.createFile("application/octet-stream", partName)
+                            ?: createModelFile(subDir, partName)
                             ?: throw IllegalStateException("Failed to create partial download file")
 
                         withContext(Dispatchers.Main) {
@@ -298,7 +307,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
 
                     try {
                         val targetUri = Uri.parse(targetUriStr)
-                        val targetDoc = DocumentFile.fromSingleUri(context, targetUri)
+                        val targetDoc = singleDocument(targetUri)
                             ?: throw IllegalStateException("Cannot access partial download file")
                         var resumeOffset = targetDoc.length().coerceAtLeast(0L)
                         // A partial longer than the expected file can never be
@@ -372,10 +381,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                             }
                         }
                         if (!append) resumeOffset = 0L
-                        val out = context.contentResolver.openOutputStream(
-                            targetUri,
-                            if (append) "wa" else "wt"
-                        ) ?: throw IllegalStateException("Cannot open output stream for partial download")
+                        val out = openOutput(targetUri, append) ?: throw IllegalStateException("Cannot open output stream for partial download")
                         outStream = out
 
                         val responseBytes = conn.contentLengthLong
@@ -500,7 +506,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
 
                 scope.launch {
                     try {
-                        val partDoc = DocumentFile.fromSingleUri(context, Uri.parse(partUriStr))
+                        val partDoc = singleDocument(Uri.parse(partUriStr))
                         if (partDoc == null || !partDoc.exists()) {
                             throw IllegalStateException("Downloaded partial file not found")
                         }
@@ -535,12 +541,12 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                             }
                             (subDir.findFile(filename)?.uri ?: partDoc.uri)
                         } catch (_: Throwable) {
-                            val finalDoc = subDir.createFile("application/octet-stream", filename)
+                            val finalDoc = createModelFile(subDir, filename)
                                 ?: throw IllegalStateException("Document provider cannot create the final model file")
                             try {
                                 context.contentResolver.openInputStream(partDoc.uri).use { input ->
                                     if (input == null) throw IllegalStateException("Cannot reopen completed partial file")
-                                    context.contentResolver.openOutputStream(finalDoc.uri, "wt").use { output ->
+                                    openOutput(finalDoc.uri, false).use { output ->
                                         if (output == null) throw IllegalStateException("Cannot open final model file for writing")
                                         input.copyTo(output, 256 * 1024)
                                         output.flush()
@@ -563,7 +569,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                         }
 
                         withContext(Dispatchers.Main) {
-                            result.success(mapOf("finalUri" to finalUri.toString()))
+                            result.success(mapOf("finalUri" to modelLocation(finalUri)))
                         }
                     } catch (e: Throwable) {
                         withContext(Dispatchers.Main) {
@@ -586,7 +592,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
 
                 scope.launch {
                     try {
-                        val doc = DocumentFile.fromSingleUri(context, Uri.parse(uriStr))
+                        val doc = singleDocument(Uri.parse(uriStr))
                         val deleted = doc?.delete() ?: false
                         withContext(Dispatchers.Main) { result.success(deleted) }
                     } catch (e: Throwable) {
@@ -631,7 +637,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                     result.success(0L)
                     return
                 }
-                val doc = DocumentFile.fromSingleUri(context, Uri.parse(uriStr))
+                val doc = singleDocument(Uri.parse(uriStr))
                 result.success(doc?.length() ?: 0L)
             }
 
@@ -643,7 +649,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                 }
                 scope.launch {
                     try {
-                        val doc = DocumentFile.fromSingleUri(context, Uri.parse(uriStr))
+                        val doc = singleDocument(Uri.parse(uriStr))
                         val info = if (doc != null && doc.exists() && doc.isFile) {
                             mapOf("name" to (doc.name ?: "Saved model"), "size" to doc.length())
                         } else null
@@ -660,7 +666,7 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                     result.success(false)
                     return
                 }
-                val doc = DocumentFile.fromSingleUri(context, Uri.parse(uriStr))
+                val doc = singleDocument(Uri.parse(uriStr))
                 result.success(doc?.exists() ?: false)
             }
 
@@ -668,9 +674,40 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
         }
     }
 
+    private fun createModelFile(parent: DocumentFile, name: String): DocumentFile? {
+        if (parent.uri.scheme != "file") return parent.createFile("application/octet-stream", name)
+        val file = File(requireNotNull(parent.uri.path), name)
+        return if (file.createNewFile()) DocumentFile.fromFile(file) else null
+    }
+
+    private fun defaultRootDocument(): DocumentFile? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            !Environment.isExternalStorageManager()) return null
+        val folder = File(Environment.getExternalStorageDirectory(), "JLexa/models")
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return null
+        return DocumentFile.fromFile(folder).takeIf { it.canRead() && it.canWrite() }
+    }
+
+    private fun defaultFolderInfo(): Map<String, String>? {
+        val root = defaultRootDocument() ?: return null
+        return mapOf("treeUri" to modelLocation(root.uri), "displayName" to "JLexa/models")
+    }
+
+    private fun modelLocation(uri: Uri): String =
+        if (uri.scheme == "file") requireNotNull(uri.path) else uri.toString()
+
+    private fun singleDocument(uri: Uri): DocumentFile? =
+        if (uri.scheme == "file") DocumentFile.fromFile(File(requireNotNull(uri.path)))
+        else if (uri.scheme == null) DocumentFile.fromFile(File(uri.toString()))
+        else DocumentFile.fromSingleUri(context, uri)
+
+    private fun openOutput(uri: Uri, append: Boolean): OutputStream? =
+        if (uri.scheme == "file") FileOutputStream(requireNotNull(uri.path), append)
+        else context.contentResolver.openOutputStream(uri, if (append) "wa" else "wt")
+
     private fun getRootDocument(): DocumentFile? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val uriStr = prefs.getString(KEY_BASE_TREE_URI, null) ?: return null
+        val uriStr = prefs.getString(KEY_BASE_TREE_URI, null) ?: return defaultRootDocument()
         val treeUri = Uri.parse(uriStr)
         val doc = DocumentFile.fromTreeUri(context, treeUri)
         return if (doc != null && doc.exists() && doc.canRead() && doc.canWrite()) doc else null

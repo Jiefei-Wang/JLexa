@@ -1002,6 +1002,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
             ],
           ),
+          if (Platform.isAndroid && isConfigured && location != 'JLexa/models')
+            TextButton(
+              onPressed: _controller.isLoading || _controller.hasActiveDownloads
+                  ? null
+                  : () => _controller.changeStorageFolder(useDefault: true),
+              child: const Text('Use default folder'),
+            ),
           const SizedBox(height: 8),
           if (isConfigured) ...[
             Text(

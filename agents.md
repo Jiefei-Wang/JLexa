@@ -778,3 +778,9 @@ At the end of every agent session after completing work:
 - **Signed Release**: `flutter build apk --release` succeeded (74.8 s) using `app/android/key.properties`. Fixed path `release/app-release.apk` (115,039,176 bytes). APK SHA-256 `5D52D7C5790E01F27231A35A236BFEB3413A31BFD66605DAEC2992AE9896BF89`. Signer SHA-256 `68:90:D4:8A:B8:F1:B2:60:83:92:FA:D0:F9:DF:FA:D9:D7:7F:12:57:55:4B:17:E2:A8:66:A7:D2:E7:D1:16:DA`. `apksigner verify --verbose --print-certs` verified APK Signature Scheme v2. Redundant build-output APKs were removed.
 - **Device install**: Installed the signed release on the Honor PTP-AN00 (`AJTLVB4B05002604`) over USB with `adb install -r`; the user approved the on-screen MagicOS prompts. `first_install_time` stayed 2026-09-01 and `last_update_time` became 2026-12-06 09:32:40, so app data was preserved. The pulled on-device `base.apk` is 115,039,176 bytes with SHA-256 `5D52D7C5790E01F27231A35A236BFEB3413A31BFD66605DAEC2992AE9896BF89`, identical to the release artifact.
 - **Limits**: the Kotlin download guards are compile-verified only; no device download retry was exercised. The app was installed but not launched or exercised on the device, and no performance benchmark was run.
+
+## Session: 2026-12-06 (Default Model Storage)
+- Default model storage uses shared JLexa/models with Android All files access. Settings retains the folder picker and offers Use default folder.
+- Moved the Honor phone's Models folder over USB ADB and verified both Qwen files and the Whisper file under JLexa/models. The phone's folder selection was left for the user.
+- Flutter analysis reported no issues. All 468 tests passed.
+- Signed release built and copied to release/app-release.apk. APK SHA-256: A0545A9E0A775AB8C93158DBB14DAD708605F25B303D37717C1B8364D2503BC0. Verified signer SHA-256: 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
