@@ -784,3 +784,8 @@ At the end of every agent session after completing work:
 - Moved the Honor phone's Models folder over USB ADB and verified both Qwen files and the Whisper file under JLexa/models. The phone's folder selection was left for the user.
 - Flutter analysis reported no issues. All 468 tests passed.
 - Signed release built and copied to release/app-release.apk. APK SHA-256: A0545A9E0A775AB8C93158DBB14DAD708605F25B303D37717C1B8364D2503BC0. Verified signer SHA-256: 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
+
+## Session: 2026-12-06 (Simplified Learning Data Settings)
+- Removed Learning data folder and Back up learning data from Settings. Kept the conditional Android file-access entry for devices that need permission to use shared JLexa storage.
+- Flutter analysis reported no issues. All 468 tests passed.
+- Signed release built and copied to release/app-release.apk. APK SHA-256: 1B308BADC5C7875F390AE3F8E8143A629D8F19E7D75FD599C4CCADEE1996A1F6. Verified signer SHA-256: 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
