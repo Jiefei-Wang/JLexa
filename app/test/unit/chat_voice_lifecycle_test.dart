@@ -16,6 +16,13 @@ class MemoryChats extends ChatRepository {
   @override
   Future<List<ChatConversation>> list() async => conversations.values.toList();
   @override
+  Future<ChatConversation?> latest() async {
+    final all = conversations.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return all.isEmpty ? null : all.first;
+  }
+
+  @override
   Future<ChatConversation?> get(String id) async => conversations[id];
   @override
   Future<void> save(ChatConversation conversation) async {

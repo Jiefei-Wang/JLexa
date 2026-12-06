@@ -64,11 +64,12 @@ class VocabularyRepository extends ChangeNotifier
 
     // SQLite LOWER only folds ASCII, so the case/punctuation-insensitive match
     // is computed in Dart. Cache the resulting key -> id map to keep every
-    // search/save O(1) instead of re-normalising the whole table.
-    var id = _lookupCache?[key];
-    if (id == null) {
+    // search/save O(1) instead of re-normalising the whole table. A populated
+    // cache also answers misses: an unknown key is simply not saved.
+    var cache = _lookupCache;
+    if (cache == null) {
       final candidates = await db.query('vocabulary', columns: ['id', 'word']);
-      final cache = <String, String>{};
+      cache = <String, String>{};
       for (final row in candidates) {
         cache.putIfAbsent(
           _lookupKey(row['word'] as String),
@@ -76,8 +77,8 @@ class VocabularyRepository extends ChangeNotifier
         );
       }
       _lookupCache = cache;
-      id = cache[key];
     }
+    final id = cache[key];
     if (id == null) return null;
 
     final results = await db.query(

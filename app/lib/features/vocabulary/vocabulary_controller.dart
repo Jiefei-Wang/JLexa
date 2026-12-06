@@ -32,8 +32,22 @@ class VocabularyController extends ChangeNotifier {
     loadWords();
   }
 
+  Future<void>? _notifiedReload;
+
   void _onRepoChanged() {
-    loadWords();
+    _notifiedReload = loadWords();
+  }
+
+  /// Awaits the reload the repository notification already started. Starting a
+  /// second one would read the whole table twice for the same change.
+  Future<void> _awaitReload() async {
+    final pending = _notifiedReload;
+    _notifiedReload = null;
+    if (pending != null) {
+      await pending;
+      return;
+    }
+    await loadWords();
   }
 
   Future<void> loadWords() async {
@@ -93,12 +107,12 @@ class VocabularyController extends ChangeNotifier {
 
   Future<void> deleteWord(String id) async {
     await vocabularyRepo.deleteWord(id);
-    await loadWords();
+    await _awaitReload();
   }
 
   Future<void> reviewWord(String id, ReviewRating rating) async {
     await vocabularyRepo.reviewWord(id, rating);
-    await loadWords();
+    await _awaitReload();
   }
 
   bool _isDisposed = false;

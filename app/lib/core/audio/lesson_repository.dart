@@ -50,18 +50,55 @@ class LessonRepository extends ChangeNotifier implements ILessonRepository {
   }
 
   /// Recognizes identical bytes even when the picker copied/renamed the file.
+  ///
+  /// Duplicate rows are legal, so every match is checked until a lesson with a
+  /// readable audio file is found. A stale row must never hide a usable one.
   Future<AudioLesson?> findByAudioFingerprint(String hash) async {
+    for (final lesson in await _lessonsByFingerprint(hash)) {
+      if (await File(lesson.localPath).exists()) return lesson;
+    }
+    return null;
+  }
+
+  /// A matching lesson whose audio file is gone. Its cuts and transcripts are
+  /// still valid for these bytes, so reimport can relink instead of duplicating.
+  Future<AudioLesson?> findStaleByAudioFingerprint(String hash) async {
+    for (final lesson in await _lessonsByFingerprint(hash)) {
+      if (!await File(lesson.localPath).exists()) return lesson;
+    }
+    return null;
+  }
+
+  Future<List<AudioLesson>> _lessonsByFingerprint(String hash) async {
     final db = await AppDatabase.instance.database;
     final rows = await db.query(
       'audio_lessons',
       where: 'source_hash = ?',
       whereArgs: [hash],
-      limit: 1,
+      orderBy: 'last_opened_at DESC',
     );
-    if (rows.isEmpty) return null;
-    final lesson = AudioLesson.fromMap(rows.first);
-    if (!await File(lesson.localPath).exists()) return null;
-    return lesson;
+    return rows.map(AudioLesson.fromMap).toList();
+  }
+
+  /// Points an existing lesson at a freshly imported copy of the same audio.
+  /// Preserves its cuts, transcripts, position and waveform cache.
+  Future<void> relinkLessonAudio(
+    String id,
+    String localPath, {
+    int? durationMs,
+  }) async {
+    final db = await AppDatabase.instance.database;
+    await db.update(
+      'audio_lessons',
+      {
+        'local_path': localPath,
+        if (durationMs != null && durationMs > 0) 'duration_ms': durationMs,
+        'last_opened_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyListeners();
   }
 
   @override

@@ -55,6 +55,25 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
         }
     }
 
+    /** Start offset of a `bytes <start>-<end>/<total>` response header. */
+    private fun contentRangeStart(header: String?): Long? {
+        if (header == null) return null
+        val match = Regex("^\\s*bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE).find(header)
+            ?: return null
+        return match.groupValues[1].toLongOrNull()
+    }
+
+    /**
+     * Empties a partial document so a later attempt cannot reuse an offset the
+     * server already refused. Uses the same truncate mode as a fresh download.
+     */
+    private fun resetPartialDocument(uri: Uri) {
+        try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { }
+        } catch (_: Throwable) {
+        }
+    }
+
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_CODE_SAF) return false
         val result = pendingPickerResult ?: return false
@@ -275,12 +294,19 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                     var inStream: InputStream? = null
                     var outStream: OutputStream? = null
                     var terminalEvent: Map<String, Any>? = null
+                    var partialReset = false
 
                     try {
                         val targetUri = Uri.parse(targetUriStr)
                         val targetDoc = DocumentFile.fromSingleUri(context, targetUri)
                             ?: throw IllegalStateException("Cannot access partial download file")
                         var resumeOffset = targetDoc.length().coerceAtLeast(0L)
+                        // A partial longer than the expected file can never be
+                        // resumed: the server answers 416 for every retry of the
+                        // same offset. Start over instead of staying stuck.
+                        if (expectedSizeBytes > 0L && resumeOffset > expectedSizeBytes) {
+                            resumeOffset = 0L
+                        }
 
                         val url = URL(urlStr)
                         conn = (url.openConnection() as HttpURLConnection).apply {
@@ -313,13 +339,38 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                             )
                             return@launch
                         }
+                        if (code == 416) {
+                            // The stored partial cannot be resumed at this offset
+                            // (unknown expected size, or a length the server
+                            // rejects). Empty it so the next attempt restarts
+                            // from byte zero instead of repeating this range.
+                            resetPartialDocument(targetUri)
+                            partialReset = true
+                            throw IllegalStateException(
+                                "Server returned HTTP 416 for a partial of $resumeOffset bytes"
+                            )
+                        }
                         if (code !in 200..299) {
                             throw IllegalStateException("Server returned HTTP $code")
                         }
 
                         // A server may ignore Range and return 200. In that case
-                        // truncate safely; append only after a real 206 response.
-                        val append = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L
+                        // truncate safely; append only after a real 206 response
+                        // whose Content-Range starts exactly where we asked.
+                        var append = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L
+                        if (append) {
+                            val contentRange = conn.getHeaderField("Content-Range")
+                            val rangeStart = contentRangeStart(contentRange)
+                            if (rangeStart != resumeOffset) {
+                                // Appending a body that begins anywhere else would
+                                // silently corrupt the model file.
+                                resetPartialDocument(targetUri)
+                                partialReset = true
+                                throw IllegalStateException(
+                                    "Server returned range '$contentRange' instead of byte $resumeOffset"
+                                )
+                            }
+                        }
                         if (!append) resumeOffset = 0L
                         val out = context.contentResolver.openOutputStream(
                             targetUri,
@@ -403,7 +454,12 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                             terminalEvent = mapOf(
                                 "requestId" to requestId,
                                 "type" to "error",
-                                "message" to "${e.javaClass.simpleName}: ${e.message ?: "Download failed"}. Partial download was kept for retry."
+                                "message" to "${e.javaClass.simpleName}: ${e.message ?: "Download failed"}." +
+                                    if (partialReset) {
+                                        " The partial download was reset."
+                                    } else {
+                                        " Partial download was kept for retry."
+                                    }
                             )
                         }
                     } finally {

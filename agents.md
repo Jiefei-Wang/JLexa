@@ -761,3 +761,19 @@ At the end of every agent session after completing work:
 - Identified full-history decoding during chat restoration, vocabulary cache rebuilds on misses, duplicate vocabulary refreshes after deletion, and a 229-line unreferenced demo dictionary. Audit only. No application fixes or device tests.
 - Flutter analysis found no issues. All 463 Flutter tests passed with concurrency 1. The signed release build succeeded using app/android/key.properties. Verified APK Signature Scheme v2 and copied the APK to release/app-release.apk. Removed the two identical generated build-output APKs.
 - APK SHA-256 EF27D334C4DF61BC500EDE2B83403AC7F3625B3A808D5AFE6351313787C59AB9. Signer SHA-256 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
+
+---
+
+## Session: 2026-12-06 (Apply Chat Persistence, Download and Reimport Fixes)
+
+- **Chat persistence**: `saveConversation()` now reports durability and waits for an identical in-flight write instead of returning before it lands. `newChat()` and `openConversation()` quiesce generation and abandon the switch when the database refuses the newest messages, so unsaved text stays visible with the storage error shown. A failed history reload is reported instead of thrown. `deleteConversation()` still discards the open conversation for an explicit delete, so a refused final save cannot keep a removed chat alive.
+- **Chat startup**: added `ChatRepository.latest()` (`ORDER BY updated_at DESC LIMIT 1` on the existing `idx_chat_conversations_updated` index) and used it in restoration; the history sheet keeps using `list()`.
+- **Android SAF downloads**: an oversized partial restarts from byte zero instead of repeating an unsatisfiable Range request. A 416 that is not the already-complete case, and a 206 whose `Content-Range` does not start at the requested offset, now empty the partial and report it, so no retry can append a mismatched body or stay stuck on the same offset.
+- **Audio reimport**: `findByAudioFingerprint` scans every matching row (most recently opened first) until a readable audio file is found, and `findStaleByAudioFingerprint` exposes a row whose file disappeared. Import relinks that lesson to the new copy, preserving its cuts, transcripts, position and waveform cache, and stores `source_hash` in the initial lesson insert instead of a second update.
+- **Vocabulary**: a populated lookup cache now answers misses without re-reading the whole table; delete and review await the reload the repository notification already started instead of starting a second full read.
+- **Removed** the unreferenced `app/lib/core/dictionary/demo_dictionary_data.dart` (229 lines).
+- **Test fixtures**: `MemoryChats` gained `latest()`; the two hand-written `audio_lessons` schemas gained `source_hash` to match production.
+- **Static Analysis**: `flutter analyze` -> `No issues found!` (0 errors, 0 warnings).
+- **Tests**: `flutter test --concurrency=1` -> **468 passed, 0 failed** (101 s). New coverage: a refused chat save keeps the conversation open for both new chat and open conversation and recovers once writes succeed; an explicit delete discards the open conversation; a stale duplicate fingerprint row cannot hide a readable match; relinking preserves cuts; a lesson is discoverable by fingerprint from its initial write.
+- **Signed Release**: `flutter build apk --release` succeeded (74.8 s) using `app/android/key.properties`. Fixed path `release/app-release.apk` (115,039,176 bytes). APK SHA-256 `5D52D7C5790E01F27231A35A236BFEB3413A31BFD66605DAEC2992AE9896BF89`. Signer SHA-256 `68:90:D4:8A:B8:F1:B2:60:83:92:FA:D0:F9:DF:FA:D9:D7:7F:12:57:55:4B:17:E2:A8:66:A7:D2:E7:D1:16:DA`. `apksigner verify --verbose --print-certs` verified APK Signature Scheme v2. Redundant build-output APKs were removed.
+- **Limits**: the Kotlin download guards are compile-verified only; no device download retry was exercised. No physical-device test and no performance benchmark was run.

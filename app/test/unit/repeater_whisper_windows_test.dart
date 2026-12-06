@@ -62,7 +62,7 @@ void main() {
       id TEXT PRIMARY KEY, title TEXT, original_file_name TEXT, local_path TEXT,
       duration_ms INTEGER, current_position_ms INTEGER, created_at INTEGER,
       last_opened_at INTEGER, transcript_status TEXT, waveform_cache_path TEXT,
-      cuts_initialized INTEGER)''');
+      cuts_initialized INTEGER, source_hash TEXT)''');
     await db.execute('''CREATE TABLE audio_segments (id TEXT PRIMARY KEY,
       lesson_id TEXT, start_ms INTEGER, end_ms INTEGER, text TEXT,
       confidence REAL, is_user_edited INTEGER, tokens_json TEXT, revision INTEGER,

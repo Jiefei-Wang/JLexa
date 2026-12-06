@@ -55,7 +55,8 @@ void main() {
             last_opened_at INTEGER NOT NULL,
             transcript_status TEXT NOT NULL DEFAULT 'none',
             waveform_cache_path TEXT,
-            cuts_initialized INTEGER NOT NULL DEFAULT 0
+            cuts_initialized INTEGER NOT NULL DEFAULT 0,
+            source_hash TEXT
           )
         ''');
         await d.execute('''

@@ -45,6 +45,7 @@ class AudioLesson {
   final TranscriptStatus transcriptStatus;
   final String? waveformCachePath;
   final bool cutsInitialized;
+  final String? sourceHash;
 
   const AudioLesson({
     required this.id,
@@ -58,6 +59,7 @@ class AudioLesson {
     this.transcriptStatus = TranscriptStatus.none,
     this.waveformCachePath,
     this.cutsInitialized = false,
+    this.sourceHash,
   });
 
   double get progressPercentage {
@@ -80,6 +82,7 @@ class AudioLesson {
     TranscriptStatus? transcriptStatus,
     String? waveformCachePath,
     bool? cutsInitialized,
+    String? sourceHash,
   }) {
     return AudioLesson(
       id: id ?? this.id,
@@ -93,6 +96,7 @@ class AudioLesson {
       transcriptStatus: transcriptStatus ?? this.transcriptStatus,
       waveformCachePath: waveformCachePath ?? this.waveformCachePath,
       cutsInitialized: cutsInitialized ?? this.cutsInitialized,
+      sourceHash: sourceHash ?? this.sourceHash,
     );
   }
 
@@ -109,6 +113,7 @@ class AudioLesson {
       'transcript_status': transcriptStatus.toDbString(),
       'waveform_cache_path': waveformCachePath,
       'cuts_initialized': cutsInitialized ? 1 : 0,
+      'source_hash': sourceHash,
     };
   }
 
@@ -130,6 +135,7 @@ class AudioLesson {
       waveformCachePath: map['waveform_cache_path'] as String?,
       cutsInitialized:
           map['cuts_initialized'] == 1 || map['cuts_initialized'] == true,
+      sourceHash: map['source_hash'] as String?,
     );
   }
 }

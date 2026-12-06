@@ -37,6 +37,8 @@ class AiChatController extends ChangeNotifier {
   String get conversationId => _conversationId;
   String? _storageError;
   String? _lastQueuedSnapshot;
+  String? _pendingSaveKey;
+  Future<bool>? _pendingSave;
   String get _snapshotKey =>
       jsonEncode([_conversationId, _messages.map((m) => m.toMap()).toList()]);
   String? get storageError => _storageError;
@@ -94,8 +96,8 @@ class AiChatController extends ChangeNotifier {
   Future<void> _restore(bool restoreLatest) async {
     try {
       if (restoreLatest) {
-        final conversations = await repository.list();
-        if (!_isDisposed && conversations.isNotEmpty) _use(conversations.first);
+        final latest = await repository.latest();
+        if (!_isDisposed && latest != null) _use(latest);
       }
     } catch (e) {
       _storageError = 'Could not load chat history: $e';
@@ -115,29 +117,76 @@ class AiChatController extends ChangeNotifier {
     _lastQueuedSnapshot = _snapshotKey;
   }
 
-  Future<void> saveConversation() async {
-    if (_messages.isEmpty) return;
+  /// Stores the current conversation and reports whether it is durable.
+  ///
+  /// Returns false when the database refused the write. Callers that would
+  /// discard the messages must keep the conversation open instead of dropping
+  /// text the user can no longer recover.
+  Future<bool> saveConversation() async {
+    if (_messages.isEmpty) return true;
     final key = _snapshotKey;
-    if (key == _lastQueuedSnapshot) return;
+    if (key == _lastQueuedSnapshot) {
+      // An identical snapshot is already stored or still being written. Wait
+      // for that write instead of reporting success before the data lands.
+      final pending = _pendingSave;
+      return (pending != null && _pendingSaveKey == key) ? await pending : true;
+    }
     _lastQueuedSnapshot = key;
     final title = _messages
         .firstWhere((m) => m.isUser, orElse: () => _messages.first)
         .content;
-    final snapshot = ChatConversation(
-      id: _conversationId,
-      title: title.length > 70 ? '${title.substring(0, 70)}…' : title,
-      updatedAt: DateTime.now(),
-      context: _context,
-      messages: [..._messages],
+    final write = _writeSnapshot(
+      ChatConversation(
+        id: _conversationId,
+        title: title.length > 70 ? '${title.substring(0, 70)}…' : title,
+        updatedAt: DateTime.now(),
+        context: _context,
+        messages: [..._messages],
+      ),
+      key,
     );
+    _pendingSave = write;
+    _pendingSaveKey = key;
+    try {
+      return await write;
+    } finally {
+      if (identical(_pendingSave, write)) {
+        _pendingSave = null;
+        _pendingSaveKey = null;
+      }
+    }
+  }
+
+  Future<bool> _writeSnapshot(ChatConversation snapshot, String key) async {
     try {
       await repository.save(snapshot);
       _storageError = null;
+      return true;
     } catch (e) {
       if (_lastQueuedSnapshot == key) _lastQueuedSnapshot = null;
       _storageError = 'Could not save chat: $e';
       if (!_isDisposed) notifyListeners();
+      return false;
     }
+  }
+
+  /// Stops every writer of the current conversation and commits it.
+  ///
+  /// Returns false when the switch must be abandoned: the controller is gone,
+  /// or the database refused to store the newest messages.
+  Future<bool> _prepareSwitch({required bool discardUnsaved}) async {
+    await cancelVoiceInput();
+    await stopSpeaking();
+    await stopGeneration();
+    if (_isDisposed) return false;
+    return discardUnsaved || await saveConversation();
+  }
+
+  void _startEmptyConversation() {
+    _conversationId = _uuid.v4();
+    _context = null;
+    _messages.clear();
+    _lastQueuedSnapshot = null;
   }
 
   Future<void> stopGeneration() async {
@@ -156,13 +205,8 @@ class AiChatController extends ChangeNotifier {
     if (_isSwitching) return;
     _isSwitching = true;
     try {
-      await cancelVoiceInput();
-      await stopSpeaking();
-      await stopGeneration();
-      if (_isDisposed) return;
-      _conversationId = _uuid.v4();
-      _context = null;
-      _messages.clear();
+      if (!await _prepareSwitch(discardUnsaved: false)) return;
+      _startEmptyConversation();
     } finally {
       _isSwitching = false;
       if (!_isDisposed) notifyListeners();
@@ -174,12 +218,15 @@ class AiChatController extends ChangeNotifier {
     if (_isSwitching) return;
     _isSwitching = true;
     try {
-      await cancelVoiceInput();
-      await stopSpeaking();
-      await stopGeneration();
-      if (_isDisposed) return;
+      if (!await _prepareSwitch(discardUnsaved: false)) return;
       // A history sheet can contain a snapshot taken before streaming finished.
-      final latest = await repository.get(conversation.id);
+      ChatConversation? latest;
+      try {
+        latest = await repository.get(conversation.id);
+      } catch (e) {
+        _storageError = 'Could not open this conversation: $e';
+        return;
+      }
       if (_isDisposed) return;
       if (latest != null) _use(latest);
     } finally {
@@ -190,7 +237,20 @@ class AiChatController extends ChangeNotifier {
 
   Future<void> deleteConversation(String id) async {
     if (id == _conversationId) {
-      await newChat();
+      await ready;
+      if (!_isSwitching) {
+        _isSwitching = true;
+        try {
+          // An explicit delete discards the in-memory copy together with the
+          // row, so a refused final save must not keep a removed chat open.
+          if (await _prepareSwitch(discardUnsaved: true)) {
+            _startEmptyConversation();
+          }
+        } finally {
+          _isSwitching = false;
+          if (!_isDisposed) notifyListeners();
+        }
+      }
     }
     await repository.delete(id);
   }

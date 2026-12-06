@@ -252,10 +252,39 @@ class MainScaffoldState extends State<MainScaffold> {
           transcriptStatus: widget.aiService.speechEngine.isLoaded
               ? TranscriptStatus.none
               : TranscriptStatus.pendingModel,
+          // The fingerprint belongs to the initial insert: a separate update
+          // could be interrupted and leave the lesson undiscoverable forever.
+          sourceHash: hash,
         );
 
+        // Identical bytes whose audio file disappeared: reuse that lesson so
+        // its manual cuts, transcripts and waveform cache survive the reimport
+        // instead of creating a duplicate.
+        final stale = await widget.lessonRepo.findStaleByAudioFingerprint(hash);
+        if (stale != null) {
+          await widget.lessonRepo.relinkLessonAudio(
+            stale.id,
+            targetPath,
+            durationMs: durationMs,
+          );
+          final restored =
+              await widget.lessonRepo.getLesson(stale.id) ??
+              stale.copyWith(
+                localPath: targetPath,
+                durationMs: durationMs > 0 ? durationMs : stale.durationMs,
+              );
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Restored "${restored.title}" with its saved cuts'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+          openRepeaterForLesson(restored);
+          return;
+        }
+
         await widget.lessonRepo.saveLesson(newLesson);
-        await widget.lessonRepo.setAudioFingerprint(newLesson.id, hash);
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

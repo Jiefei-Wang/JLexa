@@ -44,6 +44,21 @@ class ControlledChatEngine implements AiEngine {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Refuses every write while [rejectSaves] is set, like a full or locked disk.
+class RejectingChatRepository extends ChatRepository {
+  bool rejectSaves = false;
+  int saveAttempts = 0;
+
+  @override
+  Future<void> save(ChatConversation conversation) {
+    saveAttempts++;
+    if (rejectSaves) {
+      throw StateError('database is locked');
+    }
+    return super.save(conversation);
+  }
+}
+
 void main() {
   late Directory dir;
   setUpAll(() async {
@@ -120,4 +135,100 @@ void main() {
       restored.dispose();
     },
   );
+
+  test('A refused save keeps the conversation open instead of discarding it', () async {
+    final repo = RejectingChatRepository();
+    final engine = ControlledChatEngine();
+    final ai = AiService(llm: engine);
+    final chat = AiChatController(
+      aiService: ai,
+      speechEngine: ai.speechEngine,
+      repository: repo,
+    );
+    addTearDown(chat.dispose);
+    await chat.ready;
+
+    final first = chat.sendMessage('Explain hello');
+    await Future<void>.delayed(Duration.zero);
+    engine.streams[0].add('你好');
+    await engine.streams[0].close();
+    await first;
+    expect(chat.messages, hasLength(2));
+
+    // Seed a second conversation while writes still succeed.
+    final seeded = ChatConversation(
+      id: 'seeded-conversation',
+      title: 'Seeded',
+      updatedAt: DateTime.now(),
+      messages: [
+        ChatMessage(
+          id: 'seeded-message',
+          role: 'user',
+          content: 'Seeded question',
+          timestamp: DateTime.now(),
+        ),
+      ],
+    );
+    await repo.save(seeded);
+    addTearDown(() => repo.delete(seeded.id));
+
+    // The newest answer can no longer be stored, so it exists only in memory.
+    repo.rejectSaves = true;
+    final second = chat.sendMessage('And goodbye');
+    await Future<void>.delayed(Duration.zero);
+    engine.streams[1].add('再见');
+    await engine.streams[1].close();
+    await second;
+    expect(chat.messages, hasLength(4));
+    expect(chat.storageError, contains('Could not save chat'));
+    final id = chat.conversationId;
+    final attemptsBeforeSwitch = repo.saveAttempts;
+
+    // A refused save must not be swallowed: the newest messages stay visible.
+    await chat.newChat();
+    expect(chat.conversationId, id);
+    expect(chat.messages, hasLength(4));
+    expect(chat.messages.last.content, '再见');
+    expect(repo.saveAttempts, greaterThan(attemptsBeforeSwitch));
+
+    // Opening another conversation must not replace unsaved messages either.
+    await chat.openConversation(seeded);
+    expect(chat.conversationId, id);
+    expect(chat.messages.last.content, '再见');
+
+    // Recovery: once the database accepts writes again, switching works.
+    repo.rejectSaves = false;
+    await chat.newChat();
+    expect(chat.messages, isEmpty);
+    expect(chat.conversationId, isNot(id));
+  });
+
+  test('Deleting the open conversation discards it even when a save fails', () async {
+    final repo = RejectingChatRepository();
+    final engine = ControlledChatEngine();
+    final ai = AiService(llm: engine);
+    final chat = AiChatController(
+      aiService: ai,
+      speechEngine: ai.speechEngine,
+      repository: repo,
+    );
+    addTearDown(chat.dispose);
+    await chat.ready;
+
+    final pending = chat.sendMessage('Explain hello');
+    await Future<void>.delayed(Duration.zero);
+    engine.streams[0].add('你好');
+    await engine.streams[0].close();
+    await pending;
+    final id = chat.conversationId;
+    expect(await repo.get(id), isNotNull);
+
+    repo.rejectSaves = true;
+    await chat.deleteConversation(id);
+    expect(chat.messages, isEmpty);
+    expect(chat.conversationId, isNot(id));
+
+    repo.rejectSaves = false;
+    expect(await repo.get(id), isNull);
+  });
 }

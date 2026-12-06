@@ -92,6 +92,19 @@ class ChatRepository {
     )).map(ChatConversation.fromMap).toList();
   }
 
+  /// The most recently updated conversation only. Startup restoration needs one
+  /// row, so it must not decode the messages of every older chat.
+  Future<ChatConversation?> latest() async {
+    await _writes;
+    final db = await AppDatabase.instance.database;
+    final rows = await db.query(
+      'chat_conversations',
+      orderBy: 'updated_at DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : ChatConversation.fromMap(rows.first);
+  }
+
   Future<ChatConversation?> get(String id) async {
     await _writes;
     final db = await AppDatabase.instance.database;
