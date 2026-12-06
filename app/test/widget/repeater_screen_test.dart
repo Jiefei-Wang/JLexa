@@ -54,9 +54,13 @@ void main() {
   });
   setUp(setupMockPlatformChannels);
 
-  for (final withSavedCuts in [true, false]) {
+  for (final (cutsInitialized, withSavedCuts) in [
+    (true, true),
+    (true, false),
+    (false, false),
+  ]) {
     testWidgets(
-      'RepeaterScreen waits for waveform before declaring no speech (saved cuts: $withSavedCuts)',
+      'RepeaterScreen waits for waveform (initialized: $cutsInitialized, saved cuts: $withSavedCuts)',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 2400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -69,7 +73,7 @@ void main() {
         final aiService = AiService();
 
         final testLesson = AudioLesson(
-          id: 'test_lesson_$withSavedCuts',
+          id: 'test_lesson_${cutsInitialized}_$withSavedCuts',
           title: 'TED Talk: The power of habit',
           originalFileName: 'test.mp3',
           localPath: 'asset:sample.mp3',
@@ -89,10 +93,12 @@ void main() {
 
         await tester.runAsync(() async {
           await lessonRepo.saveLesson(testLesson);
-          await lessonRepo.saveSegments(
-            testLesson.id,
-            withSavedCuts ? [testSegment] : [],
-          );
+          if (cutsInitialized) {
+            await lessonRepo.saveSegments(
+              testLesson.id,
+              withSavedCuts ? [testSegment] : [],
+            );
+          }
         });
 
         await tester.pumpWidget(
@@ -131,19 +137,15 @@ void main() {
         }
         await tester.pump();
 
-        expect(
-          find.text('Preparing waveform and speech segments…'),
-          findsOneWidget,
-        );
+        final preparationLabel = cutsInitialized
+            ? 'Preparing waveform…'
+            : 'Preparing waveform and speech segments…';
+        expect(find.text(preparationLabel), findsOneWidget);
         expect(find.text('No speech cuts'), findsNothing);
         waveformService.pending.complete([]);
         for (
           var attempt = 0;
-          attempt < 100 &&
-              find
-                  .text('Preparing waveform and speech segments…')
-                  .evaluate()
-                  .isNotEmpty;
+          attempt < 100 && find.text(preparationLabel).evaluate().isNotEmpty;
           attempt++
         ) {
           await tester.runAsync(
@@ -151,10 +153,7 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 20));
         }
-        expect(
-          find.text('Preparing waveform and speech segments…'),
-          findsNothing,
-        );
+        expect(find.text(preparationLabel), findsNothing);
         expect(
           find.text('No speech cuts'),
           withSavedCuts ? findsNothing : findsOneWidget,

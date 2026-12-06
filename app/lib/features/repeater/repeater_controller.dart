@@ -66,6 +66,8 @@ class RepeaterController extends ChangeNotifier {
   String? _audioLoadError;
 
   AudioLesson? get lesson => _lesson;
+  bool get needsInitialCuts =>
+      _lesson?.cutsInitialized == false && _segments.isEmpty;
   List<AudioSegment> get segments => _windowSession == null
       ? (isWindowProcessing ? const [] : _segments)
       : _segments.where(_windowSession!.isCutVisible).toList();
@@ -457,18 +459,17 @@ class RepeaterController extends ChangeNotifier {
       notifyListeners();
 
       try {
+        final waveformLesson = _lesson!;
         final peaks = await waveformService.extractAndCacheWaveform(
-          lesson.localPath,
-          lesson.id,
-          lesson.durationMs,
+          waveformLesson.localPath,
+          waveformLesson.id,
+          waveformLesson.durationMs,
         );
         if (currentGen != _loadGeneration) return;
         _fullWaveformPeaks = peaks;
       } catch (_) {}
 
-      if (!_lesson!.cutsInitialized &&
-          _segments.isEmpty &&
-          _fullWaveformPeaks.isNotEmpty) {
+      if (needsInitialCuts && _fullWaveformPeaks.isNotEmpty) {
         await _initializeCutsFromDetectedSpeech(currentGen);
       }
     } catch (_) {

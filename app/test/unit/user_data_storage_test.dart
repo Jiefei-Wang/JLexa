@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +98,63 @@ void main() {
       );
       await moved.insert('vocabulary', {'word': 'new'});
       expect((await moved.query('vocabulary')).length, 2);
+    },
+  );
+
+  test(
+    'relocated audio keeps completed and polished Whisper windows',
+    () async {
+      final db = await openDatabase(inMemoryDatabasePath);
+      addTearDown(db.close);
+      await db.execute(
+        'CREATE TABLE audio_lessons (id TEXT, local_path TEXT, duration_ms INTEGER)',
+      );
+      await db.execute('CREATE TABLE app_settings (key TEXT, value TEXT)');
+      final oldPath = p.join(documents.path, 'lessons', 'lesson.wav');
+      final newPath = p.join(destination.path, 'lessons', 'lesson.wav');
+      final state = {
+        'version': 1,
+        'path': oldPath,
+        'duration': 10000,
+        'windows': [
+          [0, 0, 5000, 0, 5000],
+          [1, 5000, 10000, 5000, 10000],
+        ],
+        'completed': [0],
+        'polishVersion': 2,
+        'polished': [0],
+        'adjustedPairs': ['pair'],
+      };
+      await db.insert('audio_lessons', {
+        'id': 'moved',
+        'local_path': newPath,
+        'duration_ms': 10000,
+      });
+      await db.insert('app_settings', {
+        'key': 'whisper_windows_moved',
+        'value': jsonEncode(state),
+      });
+      await db.insert('audio_lessons', {
+        'id': 'changed',
+        'local_path': newPath,
+        'duration_ms': 9500,
+      });
+      await db.insert('app_settings', {
+        'key': 'whisper_windows_changed',
+        'value': jsonEncode(state),
+      });
+
+      await UserDataStorage.repairWhisperWindowPaths(
+        db,
+        documents,
+        destination,
+      );
+      final actual = {
+        for (final row in await db.query('app_settings'))
+          row['key']: jsonDecode(row['value'] as String),
+      };
+      expect(actual['whisper_windows_moved'], {...state, 'path': newPath});
+      expect(actual['whisper_windows_changed'], state);
     },
   );
 

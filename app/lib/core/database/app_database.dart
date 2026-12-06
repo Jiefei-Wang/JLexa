@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../dictionary/offline_dictionary_data.dart';
@@ -64,6 +65,14 @@ class AppDatabase {
         if (oldVersion < 4) await createCollectionTables(db);
       },
       onOpen: (db) async {
+        final shared = UserDataStorage.sharedDirectory;
+        if (shared != null) {
+          await UserDataStorage.repairWhisperWindowPaths(
+            db,
+            await getApplicationDocumentsDirectory(),
+            shared,
+          );
+        }
         try {
           await db.execute(
             "UPDATE audio_lessons SET transcript_status = 'none' WHERE transcript_status = 'processing'",

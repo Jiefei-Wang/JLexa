@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -28,6 +29,49 @@ class UserDataStorage {
 
   static Future<String> databasePath(String name) async =>
       p.join(sharedDirectory?.path ?? await getDatabasesPath(), name);
+
+  static Future<void> repairWhisperWindowPaths(
+    Database db,
+    Directory legacyDocuments,
+    Directory sharedDocuments,
+  ) async {
+    final oldLessons = p.join(legacyDocuments.path, 'lessons');
+    final newLessons = p.join(sharedDocuments.path, 'lessons');
+    await db.transaction((txn) async {
+      final windows = await txn.rawQuery('''
+        SELECT l.local_path, l.duration_ms, s.key, s.value
+        FROM audio_lessons l
+        JOIN app_settings s ON s.key = 'whisper_windows_' || l.id
+      ''');
+      for (final window in windows) {
+        final newPath = window['local_path'] as String;
+        if (!p.isWithin(newLessons, newPath)) continue;
+        final oldPath = p.join(
+          oldLessons,
+          p.relative(newPath, from: newLessons),
+        );
+        final Object? state;
+        try {
+          state = jsonDecode(window['value'] as String);
+        } on FormatException {
+          continue;
+        }
+        if (state is! Map<String, dynamic> ||
+            state['version'] != 1 ||
+            state['duration'] != window['duration_ms'] ||
+            state['path'] != oldPath) {
+          continue;
+        }
+        state['path'] = newPath;
+        await txn.update(
+          'app_settings',
+          {'value': jsonEncode(state)},
+          where: 'key = ?',
+          whereArgs: [window['key']],
+        );
+      }
+    });
+  }
 
   static Future<void> initialize() async {
     if (!Platform.isAndroid || sharedDirectory != null) return;

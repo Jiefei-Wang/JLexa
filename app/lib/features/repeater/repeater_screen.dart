@@ -319,14 +319,18 @@ class RepeaterScreenState extends State<RepeaterScreen> {
                         ),
                       ),
                     if (_controller.isWaveformLoading)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 16),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Preparing waveform and speech segments…'),
-                            SizedBox(height: 8),
-                            LinearProgressIndicator(),
+                            Text(
+                              _controller.needsInitialCuts
+                                  ? 'Preparing waveform and speech segments…'
+                                  : 'Preparing waveform…',
+                            ),
+                            const SizedBox(height: 8),
+                            const LinearProgressIndicator(),
                           ],
                         ),
                       )

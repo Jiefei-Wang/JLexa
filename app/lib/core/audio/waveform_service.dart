@@ -3,7 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+
+import '../database/user_data_storage.dart';
 
 abstract class IWaveformService {
   Future<List<double>> extractAndCacheWaveform(
@@ -314,7 +315,7 @@ class WaveformService implements IWaveformService {
     int? lastModified,
   }) async {
     try {
-      final dir = await getApplicationDocumentsDirectory();
+      final dir = await UserDataStorage.documentsDirectory();
       // Only exact fingerprint match allowed
       final targetFileName = _buildFileName(lessonId, fileSize, lastModified);
       final file = File('${dir.path}/waveforms/$targetFileName');
@@ -333,7 +334,7 @@ class WaveformService implements IWaveformService {
       _memoryCache.removeWhere(
         (k, v) => k.startsWith('${lessonId}_') || k == lessonId,
       );
-      final dir = await getApplicationDocumentsDirectory();
+      final dir = await UserDataStorage.documentsDirectory();
       final waveformsDir = Directory('${dir.path}/waveforms');
       if (await waveformsDir.exists()) {
         final files = await waveformsDir.list().toList();
@@ -368,7 +369,7 @@ class WaveformService implements IWaveformService {
     int? lastModified,
   }) async {
     try {
-      final dir = await getApplicationDocumentsDirectory();
+      final dir = await UserDataStorage.documentsDirectory();
       final waveformsDir = Directory('${dir.path}/waveforms');
       if (!await waveformsDir.exists()) {
         await waveformsDir.create(recursive: true);
