@@ -563,10 +563,16 @@ void main() {
       final finalValue = tester.widget<Slider>(sliderFinder).value.round();
       await tester.runAsync(() async {
         await gesture.up();
-        for (var i = 0; i < 20 && controller.isLoading; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
       });
+      // The release callback may be deferred to the next frame. Advance fake
+      // frames and real async work until the single reload is observed.
+      for (var i = 0; i < 200; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (mockLlm.loadedThreadSettings.length > before) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
       await tester.pumpAndSettle();
       expect(controller.isLoading, isFalse);
       expect(mockLlm.loadedThreadSettings.length, before + 1);

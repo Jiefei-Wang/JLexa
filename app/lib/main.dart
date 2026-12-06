@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,37 +22,11 @@ void main() async {
   try {
     await UserDataStorage.initialize();
   } catch (error) {
-    debugPrint('JLexa storage is unavailable: $error');
-    runApp(
-      MaterialApp(
-        title: 'JLexa',
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          appBar: AppBar(title: const Text('JLexa storage unavailable')),
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Make sure the JLexa folder in internal storage is available, then try again.',
-                  ),
-                  if (UserDataStorage.accessRequired)
-                    TextButton(
-                      onPressed: UserDataStorage.openAccessSettings,
-                      child: const Text('Open file access settings'),
-                    ),
-                  TextButton(onPressed: main, child: const Text('Try again')),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return;
+    // Shared-storage access is optional; fall back to app-private storage
+    // instead of blocking startup.
+    debugPrint('JLexa shared storage unavailable: $error');
   }
+
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
       'ECDICT',
@@ -67,7 +43,6 @@ void main() async {
   final audioService = AudioService();
   final waveformService = WaveformService();
   final aiService = AiService();
-  await aiService.initialize();
   final modelStorage = ModelStorage();
   final modelDownloader = DioModelDownloader();
   final modelManager = ModelManager(
@@ -75,7 +50,6 @@ void main() async {
     downloader: modelDownloader,
     aiService: aiService,
   );
-  await modelManager.initialize();
 
   runApp(
     JLexaApp(
@@ -88,6 +62,22 @@ void main() async {
       modelManager: modelManager,
     ),
   );
+
+  // Native model restoration is slow (hundreds of MB) and is not needed to
+  // paint the first frame. Kick it off after the shell is visible.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_restoreAi(aiService, modelManager));
+  });
+}
+
+Future<void> _restoreAi(AiService aiService, ModelManager modelManager) async {
+  try {
+    await aiService.initialize();
+    await modelManager.initialize();
+  } catch (error) {
+    // Restoration failures must never take the already-visible UI down.
+    debugPrint('JLexa AI/model restoration failed: $error');
+  }
 }
 
 class JLexaApp extends StatelessWidget {

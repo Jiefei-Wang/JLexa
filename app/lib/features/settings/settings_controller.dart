@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -111,6 +112,9 @@ class SettingsController extends ChangeNotifier {
        filePicker = picker ?? PlatformModelFilePicker() {
     modelManager.addListener(_onModelManagerChanged);
     aiService.addListener(_onAiServiceChanged);
+    // Only a self-created manager needs starting here; an injected manager is
+    // owned and initialized by its caller.
+    if (_ownsManager) unawaited(modelManager.initialize());
   }
 
   void _onModelManagerChanged() {

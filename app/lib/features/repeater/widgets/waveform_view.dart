@@ -309,9 +309,10 @@ class _WaveformViewState extends State<WaveformView> {
                       onHorizontalDragUpdate: (d) {
                         final c = _gestureCut;
                         if (c == null) return;
-                        final plot =
-                            _plotKey.currentContext!.findRenderObject()
-                                as RenderBox;
+                        final plotContext = _plotKey.currentContext;
+                        if (plotContext == null) return;
+                        final plot = plotContext.findRenderObject();
+                        if (plot is! RenderBox || !plot.hasSize) return;
                         final v = toMs(plot.globalToLocal(d.globalPosition).dx);
                         setState(() {
                           if (start && v < (_previewEnd ?? c.endMs)) {

@@ -23,8 +23,9 @@ void main() {
       await directory.delete(recursive: true);
     });
 
-    // Version 4 only adds collection_clips; removing it reconstructs v3's
-    // actual schema while retaining the other tables and their constraints.
+    // Version 4 adds collection_clips; version 5 adds indexes. Removing the
+    // collection table reconstructs v3's actual schema while retaining the
+    // other tables and their constraints.
     final old = await AppDatabase.instance.database;
     await old.execute('DROP TABLE collection_clips');
     await old.setVersion(3);
@@ -45,7 +46,7 @@ void main() {
     await AppDatabase.instance.close();
 
     final upgraded = await AppDatabase.instance.database;
-    expect(await upgraded.getVersion(), 4);
+    expect(await upgraded.getVersion(), 5);
     expect(await upgraded.query('collection_clips'), isEmpty);
     expect(
       (await upgraded.query('audio_lessons')).single['title'],
@@ -61,7 +62,7 @@ void main() {
     );
     await AppDatabase.instance.close();
     final reopened = await AppDatabase.instance.database;
-    expect(await reopened.getVersion(), 4);
+    expect(await reopened.getVersion(), 5);
     expect(await reopened.query('collection_clips'), isEmpty);
     expect(await reopened.query('audio_lessons'), hasLength(1));
   });

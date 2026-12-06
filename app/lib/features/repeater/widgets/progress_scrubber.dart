@@ -7,12 +7,14 @@ class ProgressScrubber extends StatelessWidget {
   final int positionMs;
   final int durationMs;
   final ValueChanged<int> onSeek;
+  final VoidCallback? onSeekEnd;
 
   const ProgressScrubber({
     super.key,
     required this.positionMs,
     required this.durationMs,
     required this.onSeek,
+    this.onSeekEnd,
   });
 
   String _formatTime(int ms) {
@@ -66,6 +68,7 @@ class ProgressScrubber extends StatelessWidget {
             min: 0.0,
             max: maxVal,
             onChanged: (val) => onSeek(val.toInt()),
+            onChangeEnd: onSeekEnd == null ? null : (_) => onSeekEnd!(),
           ),
         ),
       ],

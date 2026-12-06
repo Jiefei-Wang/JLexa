@@ -377,6 +377,14 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                                 "requestId" to requestId,
                                 "type" to "cancelled"
                             )
+                        } else if (totalBytes > 0L && bytesReceived != totalBytes) {
+                            // Keep the partial file: a later Range request can
+                            // resume instead of restarting a multi-GB download.
+                            terminalEvent = mapOf(
+                                "requestId" to requestId,
+                                "type" to "error",
+                                "message" to "Download incomplete: received $bytesReceived of $totalBytes bytes. Partial download was kept for retry."
+                            )
                         } else {
                             terminalEvent = mapOf(
                                 "requestId" to requestId,
@@ -448,8 +456,11 @@ class SafStorageBridge(private val context: Context) : MethodChannel.MethodCallH
                         }
 
                         if (expectedSizeBytes > 0L && size != expectedSizeBytes) {
-                            partDoc.delete()
-                            throw IllegalStateException("Size mismatch: expected $expectedSizeBytes bytes, got $size bytes")
+                            // Do not destroy resume data on a provider size
+                            // mismatch; the next attempt can continue with Range.
+                            throw IllegalStateException(
+                                "Size mismatch: expected $expectedSizeBytes bytes, got $size bytes. Partial file kept for retry."
+                            )
                         }
 
                         val rootDoc = getRootDocument()

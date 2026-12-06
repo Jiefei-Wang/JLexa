@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
@@ -33,8 +34,10 @@ abstract class ILessonRepository implements Listenable {
 class LessonRepository extends ChangeNotifier implements ILessonRepository {
   final _uuid = const Uuid();
 
-  Future<String> audioFingerprint(String path) async =>
-      (await sha256.bind(File(path).openRead()).first).toString();
+  /// Hashes the file off the UI isolate; imports of large audio stay smooth.
+  Future<String> audioFingerprint(String path) =>
+      Isolate.run(() async => (await sha256.bind(File(path).openRead()).first)
+          .toString());
 
   Future<void> setAudioFingerprint(String id, String hash) async {
     final db = await AppDatabase.instance.database;
@@ -47,26 +50,18 @@ class LessonRepository extends ChangeNotifier implements ILessonRepository {
   }
 
   /// Recognizes identical bytes even when the picker copied/renamed the file.
-  /// Old lessons are fingerprinted lazily, without replacing their cut rows.
   Future<AudioLesson?> findByAudioFingerprint(String hash) async {
     final db = await AppDatabase.instance.database;
     final rows = await db.query(
       'audio_lessons',
-      orderBy: 'last_opened_at DESC',
+      where: 'source_hash = ?',
+      whereArgs: [hash],
+      limit: 1,
     );
-    for (final row in rows) {
-      var stored = row['source_hash'] as String?;
-      if (stored == null) {
-        final file = File(row['local_path'] as String);
-        if (!await file.exists()) continue;
-        stored = await audioFingerprint(file.path);
-        await setAudioFingerprint(row['id'] as String, stored);
-      }
-      if (stored == hash && await File(row['local_path'] as String).exists()) {
-        return AudioLesson.fromMap(row);
-      }
-    }
-    return null;
+    if (rows.isEmpty) return null;
+    final lesson = AudioLesson.fromMap(rows.first);
+    if (!await File(lesson.localPath).exists()) return null;
+    return lesson;
   }
 
   @override

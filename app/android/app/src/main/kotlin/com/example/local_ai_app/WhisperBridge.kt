@@ -31,6 +31,8 @@ class WhisperBridge(private val context: Context? = null) : MethodChannel.Method
     fun handleActivityResult(requestCode: Int, resultCode: Int, data: Intent?) =
         plugins.handleActivityResult(requestCode, resultCode, data)
     private var activePfd: ParcelFileDescriptor? = null
+    // A newer waveform request cancels the previous one (e.g. lesson switch).
+    private val waveformGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     companion object {
         var isLibraryAvailable: Boolean = false
@@ -298,9 +300,12 @@ class WhisperBridge(private val context: Context? = null) : MethodChannel.Method
                     return
                 }
 
+                val generation = waveformGeneration.incrementAndGet()
                 scope.launch {
                     try {
-                        val waveformResult = AudioDecoder.extractWaveformOnly(audioPath, numPeaks)
+                        val waveformResult = AudioDecoder.extractWaveformOnly(audioPath, numPeaks) {
+                            generation != waveformGeneration.get()
+                        }
                         if (waveformResult == null) {
                             withContext(Dispatchers.Main) {
                                 result.error("DECODE_ERROR", "Failed to decode audio file: $audioPath", null)

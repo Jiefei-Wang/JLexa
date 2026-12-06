@@ -307,7 +307,9 @@ class AudioService extends ChangeNotifier {
         _currentLesson = lesson;
         _segments = List.from(segments);
         _positionMs = lesson.currentPositionMs;
-        _durationMs = lesson.durationMs;
+        // The plugin may already have reported the real duration; only fall
+        // back to stored metadata when no player duration is available.
+        if (_durationMs <= 0) _durationMs = lesson.durationMs;
         _updateActiveSegment();
         _nativeEndConfigured = false;
         _syncLoopTargetToActiveCut(seekPositionMs: _positionMs);

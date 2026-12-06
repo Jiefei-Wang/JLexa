@@ -12,6 +12,7 @@ class ChatBubble extends StatelessWidget {
   final VoidCallback? onDelete;
   final bool isSpeaking;
   final bool canSpeak;
+  final bool isStreaming;
 
   const ChatBubble({
     super.key,
@@ -20,6 +21,7 @@ class ChatBubble extends StatelessWidget {
     this.onDelete,
     this.isSpeaking = false,
     this.canSpeak = true,
+    this.isStreaming = false,
   });
 
   @override
@@ -78,6 +80,14 @@ class ChatBubble extends StatelessWidget {
                       style: AppTypography.bodyMedium.copyWith(
                         color: isUser ? Colors.white : AppColors.textPrimary,
                       ),
+                    )
+                  else if (isStreaming)
+                    // Parsing Markdown on every token is quadratic. Render the
+                    // in-progress answer as plain text and switch to Markdown
+                    // once the stream completes.
+                    SelectableText(
+                      message.content,
+                      style: AppTypography.bodyMedium,
                     )
                   else
                     MarkdownBody(

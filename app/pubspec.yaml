@@ -21,7 +21,6 @@ dependencies:
   file_picker: ^8.1.7
   flutter_tts: ^4.2.2
   record: ^7.1.1
-  intl: ^0.20.2
   uuid: ^4.5.1
   crypto: ^3.0.7
   dio: ^5.7.0

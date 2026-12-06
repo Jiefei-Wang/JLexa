@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -84,6 +85,7 @@ class MainScaffoldState extends State<MainScaffold> {
         aiService: widget.aiService,
       );
       _ownsModelManager = true;
+      unawaited(_modelManager.initialize());
     }
   }
 
@@ -115,6 +117,7 @@ class MainScaffoldState extends State<MainScaffold> {
 
   Future<void> handleLessonDeleted(String lessonId) async {
     await _repeaterKey.currentState?.prepareLessonDeletion(lessonId);
+    if (!mounted) return;
     if (_activeLesson?.id == lessonId) {
       setState(() {
         _activeLesson = null;

@@ -20,6 +20,7 @@ class VocabularyRepository extends ChangeNotifier
     implements IVocabularyRepository {
   final ISrsScheduler _scheduler;
   final _uuid = const Uuid();
+  Map<String, String>? _lookupCache;
   static final _whitespace = RegExp(r'\s+');
   static final _surroundingPunctuation = RegExp(
     r'^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$',
@@ -61,15 +62,21 @@ class VocabularyRepository extends ChangeNotifier
     final key = _lookupKey(word);
     if (key.isEmpty) return null;
 
-    // SQLite LOWER only folds ASCII. Match in Dart for consistent Unicode
-    // behavior without rewriting saved data or requiring a schema migration.
-    final candidates = await db.query('vocabulary', columns: ['id', 'word']);
-    String? id;
-    for (final row in candidates) {
-      if (_lookupKey(row['word'] as String) == key) {
-        id = row['id'] as String;
-        break;
+    // SQLite LOWER only folds ASCII, so the case/punctuation-insensitive match
+    // is computed in Dart. Cache the resulting key -> id map to keep every
+    // search/save O(1) instead of re-normalising the whole table.
+    var id = _lookupCache?[key];
+    if (id == null) {
+      final candidates = await db.query('vocabulary', columns: ['id', 'word']);
+      final cache = <String, String>{};
+      for (final row in candidates) {
+        cache.putIfAbsent(
+          _lookupKey(row['word'] as String),
+          () => row['id'] as String,
+        );
       }
+      _lookupCache = cache;
+      id = cache[key];
     }
     if (id == null) return null;
 
@@ -79,7 +86,10 @@ class VocabularyRepository extends ChangeNotifier
       whereArgs: [id],
       limit: 1,
     );
-    if (results.isEmpty) return null;
+    if (results.isEmpty) {
+      _lookupCache = null;
+      return null;
+    }
     return VocabularyWord.fromMap(results.first);
   }
 
@@ -115,29 +125,30 @@ class VocabularyRepository extends ChangeNotifier
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
+    _lookupCache = null;
     notifyListeners();
   }
 
   @override
   Future<void> reviewWord(String wordId, ReviewRating rating) async {
     final db = await AppDatabase.instance.database;
-    final results = await db.query(
-      'vocabulary',
-      where: 'id = ?',
-      whereArgs: [wordId],
-      limit: 1,
-    );
-
-    if (results.isEmpty) return;
-    final currentWord = VocabularyWord.fromMap(results.first);
-    final updatedWord = previewReview(currentWord, rating);
-
-    await db.update(
-      'vocabulary',
-      updatedWord.toMap(),
-      where: 'id = ?',
-      whereArgs: [wordId],
-    );
+    await db.transaction((txn) async {
+      final results = await txn.query(
+        'vocabulary',
+        where: 'id = ?',
+        whereArgs: [wordId],
+        limit: 1,
+      );
+      if (results.isEmpty) return;
+      final currentWord = VocabularyWord.fromMap(results.first);
+      final updatedWord = previewReview(currentWord, rating);
+      await txn.update(
+        'vocabulary',
+        updatedWord.toMap(),
+        where: 'id = ?',
+        whereArgs: [wordId],
+      );
+    });
     notifyListeners();
   }
 
@@ -152,6 +163,7 @@ class VocabularyRepository extends ChangeNotifier
   Future<void> deleteWord(String id) async {
     final db = await AppDatabase.instance.database;
     await db.delete('vocabulary', where: 'id = ?', whereArgs: [id]);
+    _lookupCache = null;
     notifyListeners();
   }
 }

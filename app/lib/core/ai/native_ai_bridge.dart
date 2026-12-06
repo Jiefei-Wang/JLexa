@@ -112,6 +112,11 @@ class NativeLlamaEngine implements AiEngine, BenchmarkEngine {
     if (_benchmarkId != null) {
       throw const AiBusyException('Benchmark is running.');
     }
+    if (_coordinator.activeRequest != null) {
+      throw const AiBusyException(
+        'Wait for the current AI response to finish before switching models.',
+      );
+    }
     _state = AiModelState.loading;
     try {
       final runtime = runtimeSettings ?? LlamaRuntimeSettings.defaultSettings;
@@ -142,10 +147,25 @@ class NativeLlamaEngine implements AiEngine, BenchmarkEngine {
         );
       }
     } catch (e) {
+      // The native side may still hold the previous model (for example after
+      // a rejected or partially failed load), so never assume it was unloaded.
+      await _resyncLoadedState();
+      rethrow;
+    }
+  }
+
+  Future<void> _resyncLoadedState() async {
+    var loaded = false;
+    try {
+      loaded = await _channel.invokeMethod<bool>('isModelLoaded') ?? false;
+    } catch (_) {}
+    if (loaded) {
+      _isLoaded = true;
+      _state = AiModelState.ready;
+    } else {
       _isLoaded = false;
       _loadedModelPath = null;
       _state = AiModelState.error;
-      rethrow;
     }
   }
 
@@ -322,18 +342,25 @@ class NativeLlamaEngine implements AiEngine, BenchmarkEngine {
 
   Future<void> _startNativeGeneration(LlamaQueuedRequest req) async {
     _state = AiModelState.generating;
-    await _channel.invokeMethod('startGeneration', {
-      'requestId': req.requestId,
-      'prompt': req.prompt,
-      'temperature': req.settings?.temperature ?? 0.7,
-      'maxTokens': req.settings?.maxTokens ?? 512,
-      'topP': req.settings?.topP ?? 0.9,
-      'seed': req.seed ?? 0,
-      if (req.chatMessages != null && req.chatMessages!.isNotEmpty) ...{
-        'chatRoles': req.chatMessages!.map((m) => m.role).toList(),
-        'chatContents': req.chatMessages!.map((m) => m.content).toList(),
-      },
-    });
+    try {
+      await _channel.invokeMethod('startGeneration', {
+        'requestId': req.requestId,
+        'prompt': req.prompt,
+        'temperature': req.settings?.temperature ?? 0.7,
+        'maxTokens': req.settings?.maxTokens ?? 512,
+        'topP': req.settings?.topP ?? 0.9,
+        'seed': req.seed ?? 0,
+        if (req.chatMessages != null && req.chatMessages!.isNotEmpty) ...{
+          'chatRoles': req.chatMessages!.map((m) => m.role).toList(),
+          'chatContents': req.chatMessages!.map((m) => m.content).toList(),
+        },
+      });
+    } catch (e) {
+      // A rejected start (BUSY / plugin error) must not leave the engine
+      // stuck in the generating state forever.
+      _state = _isLoaded ? AiModelState.ready : AiModelState.noModel;
+      rethrow;
+    }
   }
 
   Future<void> _cancelNativeGeneration(String requestId) async {
@@ -366,13 +393,30 @@ class NativeLlamaEngine implements AiEngine, BenchmarkEngine {
       throw const AiBusyException('Stop the benchmark before changing models.');
     }
     if (!Platform.isAndroid) return;
+    await cancel();
+    final active = _coordinator.activeRequest;
+    if (active != null) {
+      try {
+        await active.doneCompleter.future.timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        throw const AiBusyException(
+          'Wait for the current AI response to finish before unloading.',
+        );
+      }
+    }
     try {
-      await cancel();
       await _channel.invokeMethod('unloadModel');
-      _isLoaded = false;
-      _loadedModelPath = null;
-      _state = AiModelState.noModel;
-    } catch (_) {}
+    } on PlatformException catch (error) {
+      if (error.code == 'BUSY') {
+        throw const AiBusyException(
+          'Wait for the current AI response to finish before unloading.',
+        );
+      }
+      rethrow;
+    }
+    _isLoaded = false;
+    _loadedModelPath = null;
+    _state = AiModelState.noModel;
   }
 
   void dispose() {

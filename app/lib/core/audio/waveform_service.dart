@@ -44,6 +44,15 @@ class WaveformService implements IWaveformService {
     'com.jlexa.app/whisper',
   );
   final Map<String, List<double>> _memoryCache = {};
+  static const _maxMemoryCachedLessons = 4;
+
+  void _rememberPeaks(String key, List<double> peaks) {
+    _memoryCache.remove(key);
+    _memoryCache[key] = peaks;
+    while (_memoryCache.length > _maxMemoryCachedLessons) {
+      _memoryCache.remove(_memoryCache.keys.first);
+    }
+  }
 
   List<double>? _barSource;
   int _barDuration = 0;
@@ -253,8 +262,10 @@ class WaveformService implements IWaveformService {
     }
 
     final memKey = _buildCacheKey(lessonId, fileSize, lastModified);
-    if (_memoryCache.containsKey(memKey)) {
-      return _memoryCache[memKey]!;
+    final memoryCached = _memoryCache.remove(memKey);
+    if (memoryCached != null) {
+      _memoryCache[memKey] = memoryCached;
+      return memoryCached;
     }
 
     // Check disk cache
@@ -264,7 +275,7 @@ class WaveformService implements IWaveformService {
       lastModified: lastModified,
     );
     if (cached != null && cached.isNotEmpty) {
-      _memoryCache[memKey] = cached;
+      _rememberPeaks(memKey, cached);
       return cached;
     }
 
@@ -296,7 +307,7 @@ class WaveformService implements IWaveformService {
     }
 
     if (peaks.isNotEmpty) {
-      _memoryCache[memKey] = peaks;
+      _rememberPeaks(memKey, peaks);
       await _saveCachedWaveform(
         lessonId,
         peaks,

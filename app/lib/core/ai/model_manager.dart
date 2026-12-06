@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'ai_models.dart';
 import 'ai_service.dart';
 import 'model_catalog.dart';
 import 'model_downloader.dart';
@@ -113,6 +114,7 @@ class ModelManager extends ChangeNotifier {
   bool _isInitialized = false;
   int _refreshRevision = 0;
   String? _inventoryError;
+  Future<void>? _initializeFuture;
 
   bool _isDisposed = false;
 
@@ -139,14 +141,25 @@ class ModelManager extends ChangeNotifier {
     required this.aiService,
   }) {
     aiService.addListener(_onAiServiceChanged);
-    initialize();
   }
 
   void _onAiServiceChanged() {
     _syncModelStates();
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    if (_isInitialized) return Future<void>.value();
+    final existing = _initializeFuture;
+    if (existing != null) return existing;
+    final future = _initializeOnce();
+    _initializeFuture = future;
+    future.catchError((Object _) {
+      if (identical(_initializeFuture, future)) _initializeFuture = null;
+    });
+    return future;
+  }
+
+  Future<void> _initializeOnce() async {
     final restored = await storage.restorePersistedFolderAccess();
     if (restored) {
       await storage.cleanStalePartFiles(activePartPaths: _activePartPaths);
@@ -698,6 +711,12 @@ class ModelManager extends ChangeNotifier {
         try {
           await aiService.loadLlmModel(item.localPath!);
         } catch (e) {
+          if (e is AiBusyException) {
+            // The native model was never touched; no rollback is needed.
+            _modelErrors[item.id] =
+                'Wait for the current AI response to finish before switching models.';
+            rethrow;
+          }
           // Attempt rollback to previously loaded LLM model
           if (previousLoadedPath != null &&
               previousLoadedPath != item.localPath) {

@@ -131,11 +131,7 @@ class _AiChatScreenState extends State<AiChatScreen>
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
       }
     });
   }
@@ -302,9 +298,20 @@ class _AiChatScreenState extends State<AiChatScreen>
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _controller,
-    builder: (context, _) => Scaffold(
+  Widget build(BuildContext context) {
+    String? streamingAnswerId;
+    if (_controller.isGenerating) {
+      for (var i = _controller.messages.length - 1; i >= 0; i--) {
+        final message = _controller.messages[i];
+        if (!message.isUser) {
+          streamingAnswerId = message.id;
+          break;
+        }
+      }
+    }
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('AI Q&A', style: AppTypography.titleMedium),
@@ -375,6 +382,10 @@ class _AiChatScreenState extends State<AiChatScreen>
                               .map(
                                 (msg) => ChatBubble(
                                   message: msg,
+                                  isStreaming:
+                                      _controller.isGenerating &&
+                                      !msg.isUser &&
+                                      msg.id == streamingAnswerId,
                                   isSpeaking:
                                       _controller.speakingMessageId == msg.id,
                                   canSpeak: !_controller.isVoiceBusy,
@@ -571,6 +582,7 @@ class _AiChatScreenState extends State<AiChatScreen>
       ),
     ),
   );
+  }
 
   Widget _buildExampleQuestionTile(String question) {
     return Padding(

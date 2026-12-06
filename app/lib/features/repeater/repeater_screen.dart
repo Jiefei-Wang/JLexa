@@ -402,45 +402,52 @@ class RepeaterScreenState extends State<RepeaterScreen> {
                       ),
 
                     // Total Progress Scrubber
-                    ProgressScrubber(
-                      positionMs: _controller.positionMs,
-                      durationMs: _controller.durationMs,
-                      onSeek: _controller.seekTo,
+                    ValueListenableBuilder<int>(
+                      valueListenable: _controller.positionNotifier,
+                      builder: (context, position, _) => ProgressScrubber(
+                        positionMs: position,
+                        durationMs: _controller.durationMs,
+                        onSeek: _controller.seekTo,
+                        onSeekEnd: _controller.persistCurrentPosition,
+                      ),
                     ),
                     const SizedBox(height: 14),
 
                     // Local waveform centered on the playhead.
-                    WaveformView(
-                      key: ValueKey(_controller.lesson?.id),
-                      fullPeaks: _controller.fullWaveformPeaks,
-                      totalDurationMs: _controller.durationMs,
-                      currentPositionMs: _controller.positionMs,
-                      segments: _controller.segments,
-                      currentSegment: _controller.currentSegment,
-                      waveformService: widget.waveformService,
-                      boundarySession: _controller.boundarySession,
-                      onMergeSegments: _controller.mergeSegments,
-                      onBoundaryEditingChanged: _controller.setBoundaryEditing,
-                      isWindowProcessing: _controller.isWindowProcessing,
-                      onSeek: _controller.seekTo,
-                      onSeekStart: _controller.beginWaveformSeek,
-                      onSeekEnd: _controller.endWaveformSeek,
-                      onAddCut: _controller.canAddCut
-                          ? _controller.addCutAtPlayhead
-                          : null,
-                      onDeleteCut: _controller.canDeleteCut
-                          ? _controller.deleteCurrentCut
-                          : null,
-                      onSegmentBoundsChanged: !_controller.canEditCuts
-                          ? null
-                          : (id, revision, newStart, newEnd) {
-                              _controller.updateSegmentBounds(
-                                segmentId: id,
-                                expectedRevision: revision,
-                                newStartMs: newStart,
-                                newEndMs: newEnd,
-                              );
-                            },
+                    ValueListenableBuilder<int>(
+                      valueListenable: _controller.positionNotifier,
+                      builder: (context, position, _) => WaveformView(
+                        key: ValueKey(_controller.lesson?.id),
+                        fullPeaks: _controller.fullWaveformPeaks,
+                        totalDurationMs: _controller.durationMs,
+                        currentPositionMs: position,
+                        segments: _controller.segments,
+                        currentSegment: _controller.currentSegment,
+                        waveformService: widget.waveformService,
+                        boundarySession: _controller.boundarySession,
+                        onMergeSegments: _controller.mergeSegments,
+                        onBoundaryEditingChanged: _controller.setBoundaryEditing,
+                        isWindowProcessing: _controller.isWindowProcessing,
+                        onSeek: _controller.seekTo,
+                        onSeekStart: _controller.beginWaveformSeek,
+                        onSeekEnd: _controller.endWaveformSeek,
+                        onAddCut: _controller.canAddCut
+                            ? _controller.addCutAtPlayhead
+                            : null,
+                        onDeleteCut: _controller.canDeleteCut
+                            ? _controller.deleteCurrentCut
+                            : null,
+                        onSegmentBoundsChanged: !_controller.canEditCuts
+                            ? null
+                            : (id, revision, newStart, newEnd) {
+                                _controller.updateSegmentBounds(
+                                  segmentId: id,
+                                  expectedRevision: revision,
+                                  newStartMs: newStart,
+                                  newEndMs: newEnd,
+                                );
+                              },
+                      ),
                     ),
                     const SizedBox(height: 14),
 

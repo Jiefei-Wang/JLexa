@@ -21,6 +21,11 @@ object AudioClipExporter {
         require(parent.isDirectory || parent.mkdirs()) { "Cannot create clip directory" }
         val pcm = AudioRangeDecoder.decode(source.path, startMs, endMs, cancelled)
         require(pcm.validSampleCount > 0) { "Requested clip has no decodable audio" }
+        val requestedMs = (endMs - startMs).coerceAtLeast(0L)
+        val producedMs = pcm.validSampleCount / 16L
+        require(requestedMs == 0L || producedMs >= requestedMs - 50L) {
+            "Requested clip range extends past the end of the audio"
+        }
         val temporary = File.createTempFile(".jlexa-clip-", ".wav.part", parent)
         try {
             FileOutputStream(temporary).use { output ->

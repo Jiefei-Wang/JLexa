@@ -41,6 +41,7 @@ class AiChatController extends ChangeNotifier {
       jsonEncode([_conversationId, _messages.map((m) => m.toMap()).toList()]);
   String? get storageError => _storageError;
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastStreamNotify = DateTime.fromMillisecondsSinceEpoch(0);
   bool get canRegenerate => !_isGenerating && _messages.any((m) => m.isUser);
   final List<ChatMessage> _messages = [];
   bool _isGenerating = false;
@@ -349,9 +350,15 @@ class AiChatController extends ChangeNotifier {
           content: accumulated,
           timestamp: DateTime.now(),
         );
-        notifyListeners();
-        if (DateTime.now().difference(_lastSave).inMilliseconds > 1000) {
-          _lastSave = DateTime.now();
+        // Token streams can arrive far faster than the display needs. Coalesce
+        // rebuilds; the final notify below always publishes the finished text.
+        final now = DateTime.now();
+        if (now.difference(_lastStreamNotify).inMilliseconds >= 33) {
+          _lastStreamNotify = now;
+          notifyListeners();
+        }
+        if (now.difference(_lastSave).inMilliseconds > 1000) {
+          _lastSave = now;
           unawaited(saveConversation());
         }
       }

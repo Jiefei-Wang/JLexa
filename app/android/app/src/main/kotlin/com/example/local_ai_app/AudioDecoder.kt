@@ -195,7 +195,8 @@ object AudioDecoder {
      * Extracts waveform peaks incrementally without retaining full PCM in memory.
      * Memory usage is O(numPeaks) instead of O(audioLength).
      */
-    fun extractWaveformOnly(filePath: String, numPeaks: Int = 200): WaveformResult? {
+    fun extractWaveformOnly(filePath: String, numPeaks: Int = 200,
+                            isCancelled: (() -> Boolean)? = null): WaveformResult? {
         val file = File(filePath)
         if (!file.exists() || file.length() < 12) return null
 
@@ -245,6 +246,7 @@ object AudioDecoder {
             val timeoutUs = 10000L
 
             while (!outputDone) {
+                if (isCancelled?.invoke() == true) return null
                 if (!inputDone) {
                     val inputIdx = codec.dequeueInputBuffer(timeoutUs)
                     if (inputIdx >= 0) {
@@ -261,8 +263,9 @@ object AudioDecoder {
                     }
                 }
 
-                val outputIdx = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
-                if (outputIdx >= 0) {
+                var outputIdx = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
+                while (outputIdx >= 0) {
+                    if (isCancelled?.invoke() == true) return null
                     if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
                         outputDone = true
                     }
@@ -274,7 +277,7 @@ object AudioDecoder {
                         val isFloat = try {
                             outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) == android.media.AudioFormat.ENCODING_PCM_FLOAT
                         } catch (_: Exception) { false }
-                        
+
                         if (isFloat) {
                             val floatBuf = outputBuf.order(ByteOrder.nativeOrder()).asFloatBuffer()
                             val frameCount = floatBuf.remaining() / channelCount
@@ -317,6 +320,10 @@ object AudioDecoder {
                         }
                     }
                     codec.releaseOutputBuffer(outputIdx, false)
+                    if (outputDone) break
+                    // Drain only ready output here. Blocking after every
+                    // decoded frame stalls feeding the next packet by 10 ms.
+                    outputIdx = codec.dequeueOutputBuffer(bufferInfo, 0)
                 }
             }
             

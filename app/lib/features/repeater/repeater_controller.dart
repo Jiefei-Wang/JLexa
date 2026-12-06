@@ -60,7 +60,16 @@ class RepeaterController extends ChangeNotifier {
   int _aiExplanationGeneration = 0;
   int _lastPersistedPositionMs = -1;
   DateTime _lastPersistTime = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPersistWrite = DateTime.fromMillisecondsSinceEpoch(0);
   bool _durationPersisted = false;
+
+  /// Playback position changes at 25 Hz; only widgets that need the playhead
+  /// should listen to this instead of rebuilding the whole screen.
+  final ValueNotifier<int> positionNotifier = ValueNotifier<int>(0);
+  int _lastPositionNotified = -1;
+  bool? _lastPlayingNotified;
+  int? _lastDurationNotified;
+  String? _lastSegmentNotified;
 
   // Item 18: Surface audio load errors
   String? _audioLoadError;
@@ -192,7 +201,10 @@ class RepeaterController extends ChangeNotifier {
     if (!_segments.any((c) => c.id == _selectedSegmentId)) {
       _selectedSegmentId = null;
     }
-    audioService.updateSegments(segments);
+    // Playback geometry always uses the complete cut set. The window filter
+    // used by the getter is display-only; pushing it here would remove the
+    // active cut (and its playback end) while its window is still pending.
+    audioService.updateSegments(_segments);
     final cut = currentSegment;
     _visibleTranscriptCutId =
         cut?.hasValidTranscript == true &&
@@ -325,7 +337,21 @@ class RepeaterController extends ChangeNotifier {
     if (!_syncingWindow && boundarySession == null) {
       _windowSession?.updatePosition(positionMs);
     }
-    notifyListeners();
+    final position = positionMs;
+    if (position != _lastPositionNotified) {
+      _lastPositionNotified = position;
+      positionNotifier.value = position;
+    }
+    final playing = audioService.isPlaying;
+    final duration = durationMs;
+    if (playing != _lastPlayingNotified ||
+        duration != _lastDurationNotified ||
+        newSegId != _lastSegmentNotified) {
+      _lastPlayingNotified = playing;
+      _lastDurationNotified = duration;
+      _lastSegmentNotified = newSegId;
+      notifyListeners();
+    }
   }
 
   // Item 14: Simplified position persistence — throttle to every 5s during playback
@@ -342,7 +368,7 @@ class RepeaterController extends ChangeNotifier {
     }
   }
 
-  void _persistPositionNow() {
+  void _persistPositionNow({bool force = false}) {
     if (_lesson == null ||
         _isDisposed ||
         audioService.currentLesson?.id != _lesson!.id) {
@@ -350,10 +376,21 @@ class RepeaterController extends ChangeNotifier {
     }
     final currentPos = positionMs;
     if (currentPos == _lastPersistedPositionMs) return;
+    final now = DateTime.now();
+    // Scrubbing emits a seek per pointer move. Coalesce those writes unless
+    // the caller is committing a final position.
+    if (!force &&
+        now.difference(_lastPersistWrite).inMilliseconds < 500) {
+      return;
+    }
     _lastPersistedPositionMs = currentPos;
-    _lastPersistTime = DateTime.now();
+    _lastPersistTime = now;
+    _lastPersistWrite = now;
     lessonRepo.updateLessonPosition(_lesson!.id, currentPos);
   }
+
+  /// Persists the current playhead regardless of the scrub write throttle.
+  void persistCurrentPosition() => _persistPositionNow(force: true);
 
   // Item 17: Persist actual player-reported duration when metadata had zero/wrong value
   void _checkPersistDuration() {
@@ -561,14 +598,18 @@ class RepeaterController extends ChangeNotifier {
               endMs: targetEndMs,
               modelId: targetModelId,
               requestId: reqId,
-              nThreads: aiService.settings.threads,
+              nThreads:
+                  aiService.llamaRuntimeSettings.threads ??
+                  aiService.settings.threads,
               onProgress: onProgress,
             )
           : await engine.transcribeAudio(
               audioPath: targetAudioPath,
               lessonId: targetLessonId,
               requestId: reqId,
-              nThreads: aiService.settings.threads,
+              nThreads:
+                  aiService.llamaRuntimeSettings.threads ??
+                  aiService.settings.threads,
               onProgress: onProgress,
             );
 
@@ -685,6 +726,12 @@ class RepeaterController extends ChangeNotifier {
         .toList();
     if (loadGeneration != _loadGeneration || _lesson?.id != target.id) return;
     await lessonRepo.commitCutSet(target.id, const {}, cuts);
+    // The user may have switched lessons while the transaction was running.
+    if (loadGeneration != _loadGeneration ||
+        _lesson?.id != target.id ||
+        _isDisposed) {
+      return;
+    }
     _lesson = target.copyWith(cutsInitialized: true);
     _segments = cuts;
     audioService.updateSegments(cuts);
@@ -847,7 +894,10 @@ class RepeaterController extends ChangeNotifier {
     return audioService.beginScrub();
   }
 
-  Future<void> endWaveformSeek() => audioService.endScrub();
+  Future<void> endWaveformSeek() async {
+    await audioService.endScrub();
+    _persistPositionNow(force: true);
+  }
 
   void togglePlayPause() {
     _selectedSegmentId = null;
@@ -941,7 +991,8 @@ class RepeaterController extends ChangeNotifier {
     if (index == -1 || !canEditCuts) return;
 
     final session = _windowSession;
-    if (session != null &&
+    if (boundarySession == null &&
+        session != null &&
         session.windows.any(
           (w) =>
               w.intersects(newStartMs, newEndMs) &&
@@ -1164,7 +1215,8 @@ class RepeaterController extends ChangeNotifier {
   Future<void> deleteCurrentCut() => _runCutEdit(_deleteCurrentCut);
   Future<void> _deleteCurrentCut() async {
     final cut = currentSegment;
-    if (_lesson == null || cut == null) return;
+    final lessonId = _lesson?.id;
+    if (lessonId == null || cut == null) return;
     final snapshot = [..._segments];
     final expected = {for (final c in snapshot) c.id: c.revision};
     _transcriptionGeneration++;
@@ -1191,7 +1243,8 @@ class RepeaterController extends ChangeNotifier {
         updated.add(retained);
       }
     }
-    await lessonRepo.commitCutSet(_lesson!.id, expected, updated);
+    await lessonRepo.commitCutSet(lessonId, expected, updated);
+    if (_lesson?.id != lessonId || _isDisposed) return;
     _segments = updated;
     _selectedSegmentId = null;
     _visibleTranscriptCutId = null;
@@ -1365,7 +1418,8 @@ class RepeaterController extends ChangeNotifier {
     _stopWindowSession();
     _activeAiHandle?.cancel();
     // Item 15: Persist position BEFORE setting _isDisposed
-    _persistPositionNow();
+    _persistPositionNow(force: true);
+    positionNotifier.dispose();
     _isDisposed = true;
     audioService.removeListener(_onAudioServiceUpdate);
     aiService.removeListener(_onAiSettingsChanged);

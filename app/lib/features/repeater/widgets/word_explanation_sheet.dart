@@ -36,6 +36,7 @@ class _WordExplanationSheetState extends State<WordExplanationSheet> {
   final FlutterTts _tts = FlutterTts();
   DictionaryEntry? _entry;
   bool _isLoading = true;
+  bool _isSaving = false;
   bool _isSaved = false;
   String _aiTranslation = '';
   AiGenerationHandle? _aiHandle;
@@ -91,39 +92,53 @@ class _WordExplanationSheetState extends State<WordExplanationSheet> {
   }
 
   Future<void> _toggleSave() async {
+    if (_isLoading || _isSaving) return;
     final clean = TextNormalization.normalizeWord(widget.word);
-    if (_isSaved) {
-      final existing = await widget.vocabularyRepo.getWord(clean);
-      if (existing != null) {
-        await widget.vocabularyRepo.deleteWord(existing.id);
+    _isSaving = true;
+    try {
+      if (_isSaved) {
+        final existing = await widget.vocabularyRepo.getWord(clean);
+        if (existing != null) {
+          await widget.vocabularyRepo.deleteWord(existing.id);
+        }
         if (mounted) {
           setState(() {
             _isSaved = false;
           });
         }
+      } else {
+        final newWord = VocabularyWord(
+          id: const Uuid().v4(),
+          word: clean,
+          phonetic: _entry?.phonetic,
+          partOfSpeech: _entry?.partOfSpeech,
+          definitionSnapshot: _entry?.definitions.isNotEmpty == true
+              ? _entry!.definitions.first
+              : (_aiTranslation.isNotEmpty
+                    ? _aiTranslation
+                    : 'Word from audio transcript'),
+          translationSnapshot: _entry?.chineseDefinitions.isNotEmpty == true
+              ? _entry!.chineseDefinitions.first
+              : _aiTranslation,
+          source: 'Audio Transcript',
+          sourceSentence: widget.sentenceText,
+          dateAdded: DateTime.now(),
+        );
+        await widget.vocabularyRepo.saveWord(newWord);
+        if (mounted) {
+          setState(() {
+            _isSaved = true;
+          });
+        }
       }
-    } else {
-      final newWord = VocabularyWord(
-        id: const Uuid().v4(),
-        word: clean,
-        phonetic: _entry?.phonetic,
-        partOfSpeech: _entry?.partOfSpeech,
-        definitionSnapshot: _entry?.definitions.isNotEmpty == true
-            ? _entry!.definitions.first
-            : 'Word from audio transcript',
-        translationSnapshot: _entry?.chineseDefinitions.isNotEmpty == true
-            ? _entry!.chineseDefinitions.first
-            : _aiTranslation,
-        source: 'Audio Transcript',
-        sourceSentence: widget.sentenceText,
-        dateAdded: DateTime.now(),
-      );
-      await widget.vocabularyRepo.saveWord(newWord);
+    } catch (error) {
       if (mounted) {
-        setState(() {
-          _isSaved = true;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update vocabulary: $error')),
+        );
       }
+    } finally {
+      _isSaving = false;
     }
   }
 
@@ -201,7 +216,7 @@ class _WordExplanationSheetState extends State<WordExplanationSheet> {
                             : AppColors.textSecondary,
                         size: 28,
                       ),
-                      onPressed: _toggleSave,
+                      onPressed: _isLoading || _isSaving ? null : _toggleSave,
                       tooltip: 'Save to Vocabulary',
                     ),
                   ],
@@ -277,7 +292,7 @@ class _WordExplanationSheetState extends State<WordExplanationSheet> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: _toggleSave,
+                    onPressed: _isLoading || _isSaving ? null : _toggleSave,
                     icon: Icon(_isSaved ? Icons.check : Icons.add),
                     label: Text(
                       _isSaved ? 'Saved in Vocabulary' : 'Save to Vocabulary',

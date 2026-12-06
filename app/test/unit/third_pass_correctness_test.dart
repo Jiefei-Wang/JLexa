@@ -1065,6 +1065,10 @@ void main() {
         lastOpenedAt: DateTime.now(),
       );
       await lessonRepo.saveLesson(lesson);
+      await lessonRepo.setAudioFingerprint(
+        lesson.id,
+        await lessonRepo.audioFingerprint(lesson.localPath),
+      );
       await lessonRepo.saveSegments(lesson.id, [
         AudioSegment(
           id: 'edited',

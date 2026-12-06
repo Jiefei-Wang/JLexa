@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../dictionary/offline_dictionary_data.dart';
@@ -30,7 +29,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -63,16 +62,9 @@ class AppDatabase {
           await _createConversations(db);
         }
         if (oldVersion < 4) await createCollectionTables(db);
+        if (oldVersion < 5) await _createIndexes(db);
       },
       onOpen: (db) async {
-        final shared = UserDataStorage.sharedDirectory;
-        if (shared != null) {
-          await UserDataStorage.repairWhisperWindowPaths(
-            db,
-            await getApplicationDocumentsDirectory(),
-            shared,
-          );
-        }
         try {
           await db.execute(
             "UPDATE audio_lessons SET transcript_status = 'none' WHERE transcript_status = 'processing'",
@@ -244,6 +236,29 @@ class AppDatabase {
         value TEXT NOT NULL
       )
     ''');
+
+    await _createIndexes(db);
+  }
+
+  static Future<void> _createIndexes(DatabaseExecutor db) async {
+    for (final statement in const [
+      'CREATE INDEX IF NOT EXISTS idx_audio_segments_lesson '
+          'ON audio_segments(lesson_id, start_ms)',
+      'CREATE INDEX IF NOT EXISTS idx_audio_lessons_recent '
+          'ON audio_lessons(last_opened_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_audio_lessons_source_hash '
+          'ON audio_lessons(source_hash)',
+      'CREATE INDEX IF NOT EXISTS idx_vocabulary_added '
+          'ON vocabulary(date_added DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_chat_conversations_updated '
+          'ON chat_conversations(updated_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_recent_searches_time '
+          'ON recent_searches(searched_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_collection_clips_created '
+          'ON collection_clips(created_at DESC)',
+    ]) {
+      await db.execute(statement);
+    }
   }
 
   Future<void> _createConversations(Database db) async {

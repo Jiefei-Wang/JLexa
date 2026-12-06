@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -44,6 +45,7 @@ class AiService extends ChangeNotifier {
   }
 
   AiGenerationSettings _settings = const AiGenerationSettings();
+  Timer? _generationSettingsSaveTimer;
   AiGenerationSettings get settings => _settings;
 
   LlamaRuntimeSettings _llamaRuntimeSettings = const LlamaRuntimeSettings();
@@ -249,7 +251,8 @@ class AiService extends ChangeNotifier {
       _llmRestorationError = null;
       _activeBackendInfo = await llmEngine.getActiveBackendInfo();
       _loadedLlamaRuntimeSettings = rSettings;
-      await saveSetting('llm_model_path', path);
+      // Persistence is best-effort and must not hold up an accepted reload.
+      unawaited(saveSetting('llm_model_path', path));
       await refreshPluginInfo();
       notifyListeners();
     } catch (e) {
@@ -329,7 +332,13 @@ class AiService extends ChangeNotifier {
 
   void updateSettings(AiGenerationSettings newSettings) {
     _settings = newSettings;
-    saveSetting('ai_generation_settings', jsonEncode(newSettings.toMap()));
+    // Sliders emit a change per drag tick; persist the final value only.
+    _generationSettingsSaveTimer?.cancel();
+    _generationSettingsSaveTimer = Timer(const Duration(milliseconds: 300), () {
+      unawaited(
+        saveSetting('ai_generation_settings', jsonEncode(_settings.toMap())),
+      );
+    });
     notifyListeners();
   }
 
@@ -566,9 +575,11 @@ class AiService extends ChangeNotifier {
       // Save only an accepted configuration; failed reloads must not poison
       // the next launch or leave Settings claiming that the switch succeeded.
       _llamaRuntimeSettings = newSettings;
-      await saveSetting(
-        'llama_runtime_settings',
-        jsonEncode(newSettings.toMap()),
+      unawaited(
+        saveSetting(
+          'llama_runtime_settings',
+          jsonEncode(newSettings.toMap()),
+        ),
       );
     } finally {
       _isUpdatingLlamaRuntime = false;

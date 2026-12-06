@@ -352,13 +352,15 @@ class WhisperWindowSession extends ChangeNotifier {
                   endMs: window.decodeEndMs,
                   modelId: model,
                   requestId: request,
-                  nThreads: ai.settings.threads,
+                  nThreads:
+                      ai.llamaRuntimeSettings.threads ?? ai.settings.threads,
                 )
               : await engine.transcribeAudio(
                   audioPath: lesson.localPath,
                   lessonId: lesson.id,
                   requestId: request,
-                  nThreads: ai.settings.threads,
+                  nThreads:
+                      ai.llamaRuntimeSettings.threads ?? ai.settings.threads,
                 );
           if (_disposed ||
               _paused ||
