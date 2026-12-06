@@ -10,8 +10,14 @@ import 'ai_engine.dart';
 import 'ai_models.dart';
 import 'backend_plugins.dart';
 import 'native_ai_bridge.dart';
+import 'model_catalog.dart';
 import 'prompt_builder.dart';
 import 'speech_engine.dart';
+
+typedef ModelPathResolver = Future<String?> Function(
+  ModelType type,
+  String path,
+);
 
 enum AiServiceInitState {
   uninitialized,
@@ -84,7 +90,7 @@ class AiService extends ChangeNotifier {
        llmEngine = llm ?? NativeLlamaEngine(),
        speechEngine = speech ?? NativeWhisperEngine();
 
-  Future<void> initialize() async {
+  Future<void> initialize({ModelPathResolver? resolveModelPath}) async {
     if (_initState == AiServiceInitState.initializing ||
         _initState == AiServiceInitState.ready ||
         _initState == AiServiceInitState.readyWithWarnings) {
@@ -158,55 +164,71 @@ class AiService extends ChangeNotifier {
         ];
       }
 
-      // 1. Independent LLM restoration
-      if (_configuredLlmPath != null && _configuredLlmPath!.isNotEmpty) {
-        if (await _modelPathExists(_configuredLlmPath!)) {
-          try {
-            await llmEngine.loadModel(
-              _configuredLlmPath!,
-              settings: _settings,
-              runtimeSettings: _llamaRuntimeSettings,
-            );
-            _activeBackendInfo = await llmEngine.getActiveBackendInfo();
-            _loadedLlamaRuntimeSettings = _llamaRuntimeSettings;
-          } catch (e) {
-            _llmRestorationError =
-                'Could not reload saved LLM: ${e.toString()}';
-          }
-        } else {
-          _llmRestorationError =
-              'Configured LLM file not found: $_configuredLlmPath';
-        }
-      }
+      await reconcileModelSelections(
+        resolveModelPath ??
+            (_, path) async => await _modelPathExists(path) ? path : null,
+      );
+    } catch (e) {
+      _initState = AiServiceInitState.readyWithWarnings;
+      notifyListeners();
+    }
+  }
 
-      await refreshPluginInfo();
-
-      await refreshSpeechPluginInfo();
-
-      // 2. Independent Whisper restoration
-      if (_configuredSpeechPath != null && _configuredSpeechPath!.isNotEmpty) {
-        if (await _modelPathExists(_configuredSpeechPath!)) {
-          try {
-            await speechEngine.loadModel(_configuredSpeechPath!);
-          } catch (e) {
-            _speechRestorationError =
-                'Could not reload saved Whisper model: ${e.toString()}';
-          }
-        } else {
-          _speechRestorationError =
-              'Configured Whisper file not found: $_configuredSpeechPath';
-        }
-      }
-
-      await refreshSpeechPluginInfo();
+  Future<void> reconcileModelSelections(ModelPathResolver resolvePath) async {
+    _llmRestorationError = await _restoreSelection(
+      ModelType.llm,
+      _configuredLlmPath,
+      llmEngine.isLoaded ? llmEngine.loadedModelPath : null,
+      resolvePath,
+      (path) => loadLlmModel(path, persistBeforeReturning: true),
+      () => forgetLlmModel(),
+    );
+    _speechRestorationError = await _restoreSelection(
+      ModelType.whisper,
+      _configuredSpeechPath,
+      speechEngine.isLoaded ? speechEngine.loadedModelPath : null,
+      resolvePath,
+      loadSpeechModel,
+      () => forgetSpeechModel(),
+    );
+    await refreshSpeechPluginInfo();
+    if (_initState != AiServiceInitState.uninitialized) {
       _initState =
           (_llmRestorationError != null || _speechRestorationError != null)
           ? AiServiceInitState.readyWithWarnings
           : AiServiceInitState.ready;
-      notifyListeners();
-    } catch (e) {
-      _initState = AiServiceInitState.readyWithWarnings;
-      notifyListeners();
+    }
+    notifyListeners();
+  }
+
+  Future<String?> _restoreSelection(
+    ModelType type,
+    String? savedPath,
+    String? loadedPath,
+    ModelPathResolver resolvePath,
+    Future<void> Function(String) load,
+    Future<void> Function() forget,
+  ) async {
+    if (savedPath == null || savedPath.isEmpty) return null;
+    final String? resolved;
+    try {
+      resolved = await resolvePath(type, savedPath);
+    } catch (error) {
+      return 'Could not check saved ${type.name} model: $error';
+    }
+
+    if (resolved == null) {
+      await forget();
+      return 'Saved ${type.name} model not found. Select a model in Settings.';
+    }
+    if (resolved == loadedPath && resolved == savedPath) return null;
+
+    try {
+      await load(resolved);
+      return null;
+    } catch (error) {
+      await forget();
+      return 'Could not reload saved ${type.name} model: $error';
     }
   }
 
@@ -238,6 +260,7 @@ class AiService extends ChangeNotifier {
   Future<void> loadLlmModel(
     String path, {
     LlamaRuntimeSettings? runtimeSettings,
+    bool persistBeforeReturning = false,
   }) async {
     final prevPath = _configuredLlmPath;
     final rSettings = runtimeSettings ?? _llamaRuntimeSettings;
@@ -252,7 +275,12 @@ class AiService extends ChangeNotifier {
       _activeBackendInfo = await llmEngine.getActiveBackendInfo();
       _loadedLlamaRuntimeSettings = rSettings;
       // Persistence is best-effort and must not hold up an accepted reload.
-      unawaited(saveSetting('llm_model_path', path));
+      final save = saveSetting('llm_model_path', path);
+      if (persistBeforeReturning) {
+        await save;
+      } else {
+        unawaited(save);
+      }
       await refreshPluginInfo();
       notifyListeners();
     } catch (e) {
@@ -576,10 +604,7 @@ class AiService extends ChangeNotifier {
       // the next launch or leave Settings claiming that the switch succeeded.
       _llamaRuntimeSettings = newSettings;
       unawaited(
-        saveSetting(
-          'llama_runtime_settings',
-          jsonEncode(newSettings.toMap()),
-        ),
+        saveSetting('llama_runtime_settings', jsonEncode(newSettings.toMap())),
       );
     } finally {
       _isUpdatingLlamaRuntime = false;

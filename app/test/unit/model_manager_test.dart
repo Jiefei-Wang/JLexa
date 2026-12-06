@@ -929,7 +929,34 @@ void main() {
       expect(mockLlm.isLoaded, isFalse);
     });
 
-    test('Same filename in a different folder does not retain the old loaded model', () async {
+    test('Startup reconnects a moved SAF model and clears a missing model', () async {
+      final name = ModelCatalog.curatedLlmModels.first.filename;
+      final model = File(p.join(tempDir.path, 'llm', name));
+      await model.parent.create(recursive: true);
+      await model.writeAsBytes([1, 2, 3]);
+      final oldPath = Uri(
+        scheme: 'content',
+        host: 'com.android.externalstorage.documents',
+        pathSegments: ['tree', 'primary:Models', 'document', 'primary:Models/llm/$name'],
+      ).toString();
+      await aiService.saveSetting('llm_model_path', oldPath);
+      await aiService.saveSetting(
+        'whisper_model_path',
+        p.join(tempDir.path, 'missing.bin'),
+      );
+      addTearDown(() async {
+        await aiService.saveSetting('llm_model_path', '');
+        await aiService.saveSetting('whisper_model_path', '');
+      });
+
+      await aiService.initialize(resolveModelPath: manager.resolveStartupModelPath);
+
+      expect(mockLlm.loadedModelPath, model.path);
+      expect(aiService.configuredLlmPath, model.path);
+      expect(aiService.configuredSpeechPath, isNull);
+    });
+
+    test('Same filename in a different folder reloads from the new location', () async {
       final other = Directory(p.join(tempDir.path, 'different-folder'));
       final backend = FileSystemModelStorageBackend(
         baseDir: tempDir,
@@ -950,7 +977,8 @@ void main() {
       await manager.initialize();
       await aiService.loadLlmModel(original.path);
       expect(await manager.changeStorageFolder(), isTrue);
-      expect(aiService.llmEngine.isLoaded, isFalse);
+      expect(aiService.llmEngine.loadedModelPath, otherCopy.path);
+      expect(aiService.configuredLlmPath, otherCopy.path);
       expect(backend.baseDir.path, other.path);
       expect(await original.exists(), isTrue);
       expect(await otherCopy.exists(), isTrue);
@@ -974,8 +1002,9 @@ void main() {
       // 3. Switch storage folder
       await manager.changeStorageFolder();
 
-      // 4. Model should be safely unloaded because it does not exist in newFolder
+      // 4. The missing model is unloaded and its selection is cleared.
       expect(aiService.llmEngine.isLoaded, isFalse);
+      expect(aiService.configuredLlmPath, isNull);
 
       await newFolder.delete(recursive: true);
     });

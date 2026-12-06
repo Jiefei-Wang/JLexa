@@ -174,6 +174,7 @@ class ModelManager extends ChangeNotifier {
     try {
       final success = await storage.chooseBaseFolder();
       if (success) {
+        await aiService.reconcileModelSelections(resolveSavedModelPath);
         await storage.cleanStalePartFiles();
         await refreshModels();
         notifyListeners();
@@ -187,42 +188,13 @@ class ModelManager extends ChangeNotifier {
   Future<bool> changeStorageFolder({bool useDefault = false}) async {
     _beginStorageFolderChange();
     try {
-      final previousLlmPath = aiService.llmEngine.isLoaded
-          ? aiService.llmEngine.loadedModelPath
-          : null;
-      final previousSpeechPath = aiService.speechEngine.isLoaded
-          ? aiService.speechEngine.loadedModelPath
-          : null;
-
       if (useDefault) await storage.clearConfiguredFolder();
       final success = useDefault
           ? await storage.restorePersistedFolderAccess()
           : await storage.chooseBaseFolder();
       if (!success && !useDefault) return false;
 
-      final newLlmFiles = await storage.listModelFiles(ModelType.llm);
-      final newWhisperFiles = await storage.listModelFiles(ModelType.whisper);
-
-      // Safely unload active LLM model if not in new folder
-      if (previousLlmPath != null) {
-        final existsInNew = newLlmFiles.any(
-          (f) => _sameLocation(f.location, previousLlmPath),
-        );
-        if (!existsInNew) {
-          await aiService.unloadLlmModel();
-        }
-      }
-
-      // Safely unload active Whisper model if not in new folder
-      if (previousSpeechPath != null) {
-        final existsInNew = newWhisperFiles.any(
-          (f) => _sameLocation(f.location, previousSpeechPath),
-        );
-        if (!existsInNew) {
-          await aiService.unloadSpeechModel();
-        }
-      }
-
+      await aiService.reconcileModelSelections(resolveSavedModelPath);
       await storage.cleanStalePartFiles();
       await refreshModels();
       notifyListeners();
@@ -230,6 +202,36 @@ class ModelManager extends ChangeNotifier {
     } finally {
       _isChoosingStorageFolder = false;
     }
+  }
+
+  Future<String?> resolveStartupModelPath(ModelType type, String path) async {
+    await initialize();
+    final currentPath = await resolveSavedModelPath(type, path);
+    if (currentPath != null) return currentPath;
+
+    // Older imports can live outside the managed folder.
+    try {
+      final entry = await storage.getModelFileEntry(path);
+      return entry != null && entry.sizeBytes > 0 ? path : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<String?> resolveSavedModelPath(ModelType type, String path) async {
+    if (!storage.isConfigured) return null;
+    final files = (await storage.listModelFiles(type))
+        .where((file) => file.sizeBytes > 0);
+    for (final file in files) {
+      if (_sameLocation(file.location, path)) return file.location;
+    }
+
+    // SAF document IDs encode the full path inside the final URI segment.
+    final name = path.startsWith('content://')
+        ? Uri.parse(path).pathSegments.lastOrNull?.split('/').last
+        : p.basename(path);
+    final matches = files.where((file) => file.name == name).toList();
+    return matches.length == 1 ? matches.single.location : null;
   }
 
   void _beginStorageFolderChange() {

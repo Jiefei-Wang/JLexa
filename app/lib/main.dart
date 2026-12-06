@@ -72,8 +72,11 @@ void main() async {
 
 Future<void> _restoreAi(AiService aiService, ModelManager modelManager) async {
   try {
-    await aiService.initialize();
+    await aiService.initialize(
+      resolveModelPath: modelManager.resolveStartupModelPath,
+    );
     await modelManager.initialize();
+    await modelManager.refreshModels();
   } catch (error) {
     // Restoration failures must never take the already-visible UI down.
     debugPrint('JLexa AI/model restoration failed: $error');

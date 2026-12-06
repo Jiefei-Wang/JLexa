@@ -362,6 +362,8 @@ void main() {
         expect(speechEngine.isLoaded, isFalse);
         expect(service.llmRestorationError, contains('not found'));
         expect(service.speechRestorationError, contains('not found'));
+        expect(service.configuredLlmPath, isNull);
+        expect(service.configuredSpeechPath, isNull);
 
         service.dispose();
       },

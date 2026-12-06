@@ -789,3 +789,8 @@ At the end of every agent session after completing work:
 - Removed Learning data folder and Back up learning data from Settings. Kept the conditional Android file-access entry for devices that need permission to use shared JLexa storage.
 - Flutter analysis reported no issues. All 468 tests passed.
 - Signed release built and copied to release/app-release.apk. APK SHA-256: 1B308BADC5C7875F390AE3F8E8143A629D8F19E7D75FD599C4CCADEE1996A1F6. Verified signer SHA-256: 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
+
+## Session: 2026-12-06 (Reconcile Saved Models After Folder Changes)
+- Startup and folder changes check the current model inventory, restore a unique filename match at its new location, and clear missing or failed selections. Startup also checks older external imports for a usable saved path.
+- Flutter analysis reported no issues. All 469 tests passed, including moved SAF startup recovery and folder-switch coverage.
+- Signed release built and copied to release/app-release.apk. APK SHA-256: A0F1CFE1ADA95FE82946DCE105F3318D71AEC29DE60BDE1EDF3764DE827AC792. Verified signer SHA-256: 6890d48ab8f1b2608392fad0f9dffad9d77f1257554b17e2a866a7d2e7d116da.
